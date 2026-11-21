@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120">
+  <rect width="520" height="120" fill="#12151c"/>
+  <rect x="24" y="24" width="72" height="72" rx="16" fill="#12151c" stroke="#2c3350" stroke-width="1"/>
+  <circle cx="49" cy="60" r="13" fill="#ff6b4a"/>
+  <circle cx="71" cy="60" r="13" fill="#23d5c4"/>
+  <text x="118" y="70" font-family="Liberation Sans, Arial, sans-serif" font-size="40" font-weight="700" fill="#f2f0ea">Zile<tspan fill="#8a90a6" font-weight="500">Group</tspan></text>
+</svg>

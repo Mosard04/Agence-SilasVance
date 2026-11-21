@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Espace Admin — Zile Group</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/admin.css">
+<style>
+  .form-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:16px; }
+  .form-grid .field label{ display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px; }
+  .form-grid .field input, .form-grid .field select{ width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px; }
+  .form-msg{ font-size:13px; margin-top:10px; display:none; }
+  .form-msg.ok{ color:var(--ok); }
+  .form-msg.err{ color:var(--danger); }
+</style>
+</head>
+<body>
+<div class="shell" id="admin-shell">
+  <aside class="sidebar">
+    <div class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></div>
+    <nav>
+      <div class="nav-item active" data-view="overview"><span class="ico">📊</span><span>Vue d'ensemble</span></div>
+      <div class="nav-item" data-view="leads"><span class="ico">✉️</span><span>Leads</span></div>
+      <div class="nav-item" data-view="audits"><span class="ico">🪃</span><span>Demandes d'audit</span></div>
+      <div class="nav-item" data-view="clients"><span class="ico">🏢</span><span>Clients</span></div>
+      <div class="nav-item" data-view="partners"><span class="ico">🤝</span><span>Partenaires</span></div>
+      <div class="nav-item" data-view="commissions"><span class="ico">💰</span><span>Commissions</span></div>
+      <div class="nav-item" data-view="creators"><span class="ico">🪐</span><span>Candidatures Créateurs</span></div>
+      <div class="nav-item" data-view="missions"><span class="ico">📋</span><span>Missions</span></div>
+      <div class="nav-item" data-view="counters"><span class="ico">📈</span><span>Compteur du site</span></div>
+      <div class="nav-item" data-view="videos"><span class="ico">🎬</span><span>Vidéothèque</span></div>
+      <div class="nav-item" data-view="security"><span class="ico">🔒</span><span>Sécurité</span></div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="account-chip">
+        <div class="avatar" id="a-initial">A</div>
+        <div><div class="name" id="a-name">—</div><div class="role">Administrateur</div></div>
+      </div>
+      <button class="logout-btn" id="logout-btn">Se déconnecter</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="view active" id="view-overview"></section>
+    <section class="view" id="view-leads"></section>
+    <section class="view" id="view-audits"></section>
+    <section class="view" id="view-clients"></section>
+    <section class="view" id="view-partners"></section>
+    <section class="view" id="view-commissions"></section>
+    <section class="view" id="view-creators"></section>
+    <section class="view" id="view-missions"></section>
+    <section class="view" id="view-counters"></section>
+    <section class="view" id="view-videos"></section>
+    <section class="view" id="view-security"></section>
+  </main>
+</div>
+<script src="assets/admin.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

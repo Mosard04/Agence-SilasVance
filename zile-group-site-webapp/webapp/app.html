@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Espace Client — Zile Group</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="shell" id="app-shell">
+  <aside class="sidebar">
+    <div class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></div>
+    <nav>
+      <div class="nav-item active" data-view="dashboard"><span class="ico">🏠</span><span data-i18n="nav.dashboard">Tableau de bord</span></div>
+      <div class="nav-item" data-view="projects"><span class="ico">📁</span><span data-i18n="nav.projects">Projets</span></div>
+      <div class="nav-item" data-view="calendar"><span class="ico">🗓️</span><span data-i18n="nav.calendar">Calendrier Marketing</span></div>
+      <div class="nav-item" data-view="chatbot"><span class="ico">🤖</span><span data-i18n="nav.chatbot">Assistant IA</span></div>
+      <div class="nav-item" data-view="invoices"><span class="ico">🧾</span><span data-i18n="nav.invoices">Facturation</span></div>
+      <div class="nav-item" data-view="support"><span class="ico">💬</span><span data-i18n="nav.support">Support</span></div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="account-chip">
+        <div class="avatar" id="user-initial">N</div>
+        <div>
+          <div class="name" id="user-name">Nadège Pierre</div>
+          <div class="role">Boutique Lakay</div>
+        </div>
+      </div>
+      <button class="logout-btn" id="logout-btn" data-i18n="logout">Se déconnecter</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+      <div class="app-lang">
+        <button data-lang="fr">FR</button>
+        <button data-lang="en">EN</button>
+        <button data-lang="es">ES</button>
+      </div>
+    </div>
+
+    <section class="view active" id="view-dashboard"></section>
+    <section class="view" id="view-projects"></section>
+    <section class="view" id="view-calendar"></section>
+    <section class="view" id="view-chatbot"></section>
+    <section class="view" id="view-invoices"></section>
+    <section class="view" id="view-support">
+      <div class="topbar"><h1 data-i18n="sup.title">Support</h1></div>
+      <div class="support-grid">
+        <a class="support-btn" href="https://wa.me/50900000000" target="_blank" rel="noopener">
+          <span class="ico">💬</span>
+          <div><h3 data-i18n="sup.whatsapp">Discuter sur WhatsApp</h3><p class="meta" data-i18n="sup.whatsapp.d">Réponse sous 2 minutes.</p></div>
+        </a>
+        <a class="support-btn" href="mailto:contact@empirenumerique.com">
+          <span class="ico">✉️</span>
+          <div><h3 data-i18n="sup.email">Envoyer un e-mail</h3><p class="meta" data-i18n="sup.email.d">Réponse sous 24h.</p></div>
+        </a>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

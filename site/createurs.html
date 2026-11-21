@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rejoindre Le Hub Créateurs — Zile Group</title>
+<meta name="description" content="Rejoignez la communauté de créateurs et influenceurs partenaires de Zile Group — missions UGC et campagnes d'influence rémunérées.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<!-- Analytics respectueux de la vie privée (Plausible ou Umami) — voir /site/README-analytics.txt
+<script defer data-domain="TON-DOMAINE.com" src="https://plausible.io/js/script.js"></script>
+-->
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html">Marketing</a>
+      <a href="automation.html">Automatisation</a>
+      <a href="pricing.html">Tarifs</a>
+      <a href="about.html">À propos</a>
+      <a href="contact.html">Nous contacter</a>
+    </div>
+  </div>
+</nav>
+
+<header style="padding:70px 0 40px; text-align:center;">
+  <div class="wrap" style="max-width:640px; margin:0 auto;">
+    <span class="badge" style="border-color:var(--gold); color:var(--gold);">🪐 Le Hub Créateurs</span>
+    <h1 style="font-size:clamp(28px,4vw,40px); margin-top:16px;">Rejoignez la communauté de créateurs Zile Group</h1>
+    <p style="margin-top:14px; color:var(--text-muted); font-size:17px;">Un espace gratuit pour les créateurs de contenu — missions UGC et campagnes d'influence rémunérées, dès que votre profil correspond à un brief client.</p>
+    <a href="nos-createurs.html" style="display:inline-block; margin-top:16px; color:var(--gold); font-size:14px; font-weight:600;">🏆 Voir les créateurs déjà vérifiés →</a>
+  </div>
+</header>
+
+<section class="section" style="padding-top:0;">
+  <div class="wrap">
+    <div class="grid-3">
+      <div class="card">
+        <span class="num" style="color:var(--mkt);">01</span>
+        <h3>Missions UGC rémunérées</h3>
+        <p>Créez du contenu pour de vraies marques clientes, payé à la tâche — pas d'abonnement, pas d'engagement.</p>
+      </div>
+      <div class="card">
+        <span class="num" style="color:var(--auto);">02</span>
+        <h3>Campagnes d'influence</h3>
+        <p>70% du montant de la campagne vous revient directement — commission transparente, jamais négociée à la baisse après coup.</p>
+      </div>
+      <div class="card">
+        <span class="num" style="color:var(--gold);">03</span>
+        <h3>Progression par mérite</h3>
+        <p>Chaque mission livrée et validée vous rapporte des points. Les créateurs les plus actifs débloquent l'accès prioritaire aux meilleurs briefs.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);">
+  <div class="wrap" style="max-width:560px;">
+    <div class="card" style="padding:32px;">
+      <h3 style="margin-bottom:18px;">Candidater au Hub</h3>
+      <form id="creator-form">
+        <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Prénom</label>
+            <input id="cr-first" type="text" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          </div>
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Nom</label>
+            <input id="cr-last" type="text" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">E-mail</label>
+          <input id="cr-email" type="email" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Téléphone (WhatsApp)</label>
+          <input id="cr-phone" type="text" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Instagram</label>
+            <input id="cr-instagram" type="text" placeholder="@votrecompte" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          </div>
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">TikTok</label>
+            <input id="cr-tiktok" type="text" placeholder="@votrecompte" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          </div>
+        </div>
+        <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:18px;">
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Niche principale</label>
+            <select id="cr-niche" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+              <option value="Beauté">Beauté</option>
+              <option value="Business">Business</option>
+              <option value="Fitness">Fitness</option>
+              <option value="Mode">Mode</option>
+              <option value="Lifestyle">Lifestyle</option>
+              <option value="Cuisine">Cuisine</option>
+              <option value="Tech">Tech</option>
+              <option value="Autre">Autre</option>
+            </select>
+          </div>
+          <div class="field">
+            <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Nombre d'abonnés (total)</label>
+            <input id="cr-followers" type="number" min="0" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:18px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">Parrainé par (email d'un créateur déjà membre — optionnel)</label>
+          <input id="cr-referred" type="email" placeholder="email@exemple.com" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <label style="display:flex; gap:10px; align-items:flex-start; margin-bottom:14px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+          <input id="cr-optin" type="checkbox" style="margin-top:3px;">
+          <span>J'accepte que mon profil apparaisse publiquement sur la page "Nos Créateurs Vérifiés" si ma candidature est acceptée (facultatif — vous pouvez refuser sans que ça affecte votre candidature).</span>
+        </label>
+        <label style="display:flex; gap:10px; align-items:flex-start; margin-bottom:20px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+          <input id="cr-charter" type="checkbox" required style="margin-top:3px;">
+          <span>J'accepte la charte et le règlement intérieur du Hub Créateurs Zile Group, y compris la caution remboursable de 500 HTG à l'acceptation (rendue au premier livrable validé).</span>
+        </label>
+        <button type="submit" id="cr-submit" class="btn-lg" style="background:var(--gold); color:#241a05; width:100%; border:none; cursor:pointer;">Envoyer ma candidature</button>
+        <div id="cr-success" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(61,220,151,0.1); border:1px solid var(--ok, #3ddc97); text-align:center;">
+          <strong>Candidature envoyée !</strong>
+          <p style="color:var(--text-muted); font-size:13.5px; margin-top:4px;">Nous étudions votre profil et revenons vers vous rapidement.</p>
+        </div>
+        <div id="cr-error" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(255,97,97,0.1); border:1px solid #ff6161; text-align:center; color:#ff6161; font-size:13.5px;">Une erreur est survenue — vérifiez les champs et réessayez.</div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Marketing de performance & automatisation IA, depuis Haïti.</span>
+    <span style="display:flex; gap:16px; flex-wrap:wrap;">
+      <a href="about.html">À propos</a>
+      <a href="careers.html">Carrières</a>
+      <a href="privacy.html">Confidentialité</a>
+      <a href="terms.html">CGU</a>
+      <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
+    </span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/creator-form.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

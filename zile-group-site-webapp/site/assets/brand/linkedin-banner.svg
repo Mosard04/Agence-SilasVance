@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1584 396">
+  <defs>
+    <linearGradient id="bandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff6b4a" stop-opacity="0.16"/>
+      <stop offset="42%" stop-color="#12151c" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#12151c" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#23d5c4" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <rect width="1584" height="396" fill="#12151c"/>
+  <rect width="1584" height="396" fill="url(#bandGrad)"/>
+
+  <rect x="100" y="120" width="88" height="88" rx="18" fill="#12151c" stroke="#2c3350" stroke-width="1.5"/>
+  <circle cx="130" cy="164" r="16" fill="#ff6b4a"/>
+  <circle cx="158" cy="164" r="16" fill="#23d5c4"/>
+
+  <text x="210" y="180" font-family="Liberation Sans, Arial, sans-serif" font-size="52" font-weight="700" fill="#f2f0ea">Zile<tspan fill="#8a90a6" font-weight="500">Group</tspan></text>
+  <text x="210" y="222" font-family="Liberation Sans, Arial, sans-serif" font-size="22" fill="#8a90a6">Marketing digital &amp; automatisation IA — depuis Haïti, pour le monde</text>
+
+  <text x="210" y="290" font-family="Liberation Sans, Arial, sans-serif" font-size="17" fill="#ff6b4a" font-weight="700">TROUVER DES CLIENTS</text>
+  <text x="600" y="290" font-family="Liberation Sans, Arial, sans-serif" font-size="17" fill="#23d5c4" font-weight="700">AUTOMATISER LES OPÉRATIONS</text>
+</svg>

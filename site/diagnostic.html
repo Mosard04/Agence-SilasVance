@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>L'Audit Boomerang — Fuite de Cash | Zile Group</title>
+<meta name="description" content="Découvrez en 6 questions où votre entreprise perd de l'argent — audit gratuit, offert par notre IA de diagnostic.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.wiz-wrap{ max-width:600px; margin:0 auto; padding:60px 24px 100px; }
+.wiz-eyebrow{ text-align:center; }
+.wiz-title{ text-align:center; font-size:clamp(26px,4vw,36px); margin-top:14px; }
+.wiz-sub{ text-align:center; color:var(--text-muted); margin-top:12px; }
+.wiz-progress-track{ height:6px; background:var(--surface-2); border-radius:999px; margin:34px 0 8px; overflow:hidden; }
+.wiz-progress-fill{ height:100%; background:linear-gradient(90deg, var(--mkt), var(--gold)); border-radius:999px; transition:width .35s ease; width:16%; }
+.wiz-step-label{ font-family:var(--mono); font-size:11.5px; color:var(--text-muted); text-align:right; margin-bottom:30px; }
+.wiz-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:34px; }
+.wiz-q{ font-family:var(--display); font-size:20px; font-weight:700; margin-bottom:22px; }
+.wiz-field{ margin-bottom:16px; }
+.wiz-field label{ display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px; }
+.wiz-field input{ width:100%; padding:12px 14px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:15px; }
+.wiz-options{ display:flex; flex-direction:column; gap:10px; }
+.wiz-opt{ display:flex; gap:12px; align-items:flex-start; padding:14px 16px; border-radius:10px; border:1px solid var(--line); background:var(--surface-2); cursor:pointer; transition:border-color .15s; }
+.wiz-opt:hover{ border-color:var(--gold); }
+.wiz-opt input{ margin-top:3px; accent-color:var(--gold); flex-shrink:0; }
+.wiz-opt span{ font-size:14.5px; line-height:1.4; }
+.wiz-nav{ display:flex; justify-content:space-between; margin-top:26px; }
+.wiz-btn{ padding:12px 26px; border-radius:999px; font-weight:600; font-size:14px; cursor:pointer; border:none; }
+.wiz-btn.next{ background:var(--gold); color:#241a05; margin-left:auto; }
+.wiz-btn.next:disabled{ opacity:0.4; cursor:not-allowed; }
+.wiz-btn.back{ background:none; color:var(--text-muted); border:1px solid var(--line); }
+.wiz-result{ text-align:center; }
+.wiz-result .big{ font-size:44px; }
+.wiz-hidden{ display:none; }
+.audit-badge{ display:inline-block; font-family:var(--mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase; padding:6px 14px; border-radius:999px; background:rgba(232,185,91,0.12); color:var(--gold); border:1px solid var(--gold); margin-bottom:14px; }
+</style>
+<!-- Analytics respectueux de la vie privée (Plausible ou Umami) — voir /site/README-analytics.txt
+<script defer data-domain="TON-DOMAINE.com" src="https://plausible.io/js/script.js"></script>
+-->
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html">Marketing</a>
+      <a href="automation.html">Automatisation</a>
+      <a href="pricing.html">Tarifs</a>
+      <a href="about.html">À propos</a>
+      <a href="contact.html">Nous contacter</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wiz-wrap">
+  <div class="wiz-eyebrow">
+    <span class="audit-badge">🪃 L'Audit Boomerang</span>
+  </div>
+  <h1 class="wiz-title">Trouvez votre <span style="color:var(--gold);">Fuite de Cash</span></h1>
+  <p class="wiz-sub">6 questions. 2 minutes. Notre IA identifie où votre entreprise perd du temps, de l'argent, ou des clients — gratuitement.</p>
+
+  <div class="wiz-progress-track"><div class="wiz-progress-fill" id="progress-fill"></div></div>
+  <div class="wiz-step-label" id="step-label">Question 1 / 6</div>
+
+  <div class="wiz-card">
+
+    <!-- STEP 1 -->
+    <div class="wiz-step" data-step="1">
+      <div class="wiz-q">Quel est le nom de votre entreprise et l'URL de votre site web ?</div>
+      <div class="wiz-field">
+        <label>Nom de l'entreprise</label>
+        <input type="text" id="q1-company" required>
+      </div>
+      <div class="wiz-field">
+        <label>URL du site web (si vous en avez un)</label>
+        <input type="text" id="q1-website" placeholder="www.exemple.com">
+      </div>
+    </div>
+
+    <!-- STEP 2 -->
+    <div class="wiz-step wiz-hidden" data-step="2">
+      <div class="wiz-q">Quel est votre plus grand défi opérationnel aujourd'hui ?</div>
+      <div class="wiz-options">
+        <label class="wiz-opt"><input type="radio" name="q2" value="A"><span>Je perds des clients à cause de réponses trop lentes</span></label>
+        <label class="wiz-opt"><input type="radio" name="q2" value="B"><span>Mon équipe passe trop de temps sur des tâches répétitives</span></label>
+        <label class="wiz-opt"><input type="radio" name="q2" value="C"><span>Je n'arrive pas à générer assez de nouveaux prospects</span></label>
+        <label class="wiz-opt"><input type="radio" name="q2" value="D"><span>Mes outils ne communiquent pas entre eux, je perds le fil de mes clients</span></label>
+      </div>
+    </div>
+
+    <!-- STEP 3 -->
+    <div class="wiz-step wiz-hidden" data-step="3">
+      <div class="wiz-q">Quel est le chiffre d'affaires mensuel actuel de votre entreprise ?</div>
+      <div class="wiz-options">
+        <label class="wiz-opt"><input type="radio" name="q3" value="A"><span>Moins de 5 000 USD/mois</span></label>
+        <label class="wiz-opt"><input type="radio" name="q3" value="B"><span>Entre 5 000 et 20 000 USD/mois</span></label>
+        <label class="wiz-opt"><input type="radio" name="q3" value="C"><span>Plus de 20 000 USD/mois</span></label>
+      </div>
+    </div>
+
+    <!-- STEP 4 -->
+    <div class="wiz-step wiz-hidden" data-step="4">
+      <div class="wiz-q">Si notre IA trouve une faille majeure, êtes-vous prêt à investir 15 minutes sur Zoom cette semaine pour voir la démonstration de la solution ?</div>
+      <div class="wiz-options">
+        <label class="wiz-opt"><input type="radio" name="q4" value="oui"><span>Oui</span></label>
+        <label class="wiz-opt"><input type="radio" name="q4" value="non"><span>Non</span></label>
+      </div>
+    </div>
+
+    <!-- STEP 5 (conditional — only if Q4 = non) -->
+    <div class="wiz-step wiz-hidden" data-step="5">
+      <div class="wiz-q">Pas de souci — qu'est-ce qui vous empêche de dire oui aujourd'hui ?</div>
+      <div class="wiz-options">
+        <label class="wiz-opt"><input type="radio" name="q5" value="A"><span>Je ne suis pas décisionnaire sur ce sujet</span></label>
+        <label class="wiz-opt"><input type="radio" name="q5" value="B"><span>Je n'ai pas encore assez confiance dans un audit gratuit</span></label>
+        <label class="wiz-opt"><input type="radio" name="q5" value="C"><span>Mauvais moment — pas de budget ou de priorité actuellement</span></label>
+        <label class="wiz-opt"><input type="radio" name="q5" value="D"><span>Je préfère avancer par écrit / email d'abord</span></label>
+      </div>
+    </div>
+
+    <!-- STEP 6 -->
+    <div class="wiz-step wiz-hidden" data-step="6">
+      <div class="wiz-q">À quelle adresse email professionnelle devons-nous envoyer votre audit ?</div>
+      <div class="wiz-field">
+        <label>E-mail professionnel</label>
+        <input type="email" id="q6-email" required placeholder="vous@entreprise.com">
+      </div>
+    </div>
+
+    <!-- RESULT -->
+    <div class="wiz-step wiz-hidden wiz-result" data-step="result">
+      <div class="big">🪃</div>
+      <h2 style="margin-top:10px;" id="result-title">C'est envoyé !</h2>
+      <p style="color:var(--text-muted); margin-top:10px;" id="result-text"></p>
+    </div>
+
+    <div class="wiz-nav" id="wiz-nav">
+      <button class="wiz-btn back" id="btn-back">← Retour</button>
+      <button class="wiz-btn next" id="btn-next">Suivant →</button>
+    </div>
+  </div>
+
+  <p style="text-align:center; margin-top:20px; color:var(--text-muted); font-size:12px;">Vos réponses restent confidentielles — voir notre <a href="privacy.html" style="color:var(--gold);">politique de confidentialité</a>.</p>
+</div>
+
+<script src="assets/audit-boomerang.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

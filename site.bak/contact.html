@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contact — Zile Group</title>
+<meta name="description" content="Décrivez votre projet marketing ou automatisation IA — réponse sous 48h.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<!-- Analytics respectueux de la vie privée (Plausible ou Umami) — voir /site/README-analytics.txt
+<script defer data-domain="TON-DOMAINE.com" src="https://plausible.io/js/script.js"></script>
+-->
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html" data-i18n="nav.marketing">Marketing</a>
+      <a href="automation.html" data-i18n="nav.automation">Automatisation</a>
+      <a href="pricing.html" data-i18n="nav.pricing">Tarifs</a>
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="contact.html" style="color:var(--gold)" data-i18n="nav.contact_page">Contact</a>
+    </div>
+    <div class="lang-switch">
+      <button data-lang="fr">FR</button>
+      <button data-lang="en">EN</button>
+      <button data-lang="es">ES</button>
+    </div>
+  </div>
+</nav>
+
+<header style="padding:80px 0 40px;">
+  <div class="wrap" style="max-width:640px; text-align:center;">
+    <p class="eyebrow" data-i18n="contact.eyebrow">Parlons de votre projet</p>
+    <h1 style="font-size:clamp(28px,4vw,40px); margin-top:12px;" data-i18n="contact.h1">Un audit gratuit, une réponse sous 48h</h1>
+    <p style="margin-top:14px; color:var(--text-muted);" data-i18n="contact.p">Décrivez votre besoin...</p>
+  </div>
+</header>
+
+<section class="section" style="padding-top:0;">
+  <div class="wrap" style="max-width:560px;">
+    <div class="card" style="padding:32px;">
+      <form id="contact-form">
+        <div class="field" style="margin-bottom:16px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="contact.label.name">Nom complet</label>
+          <input id="c-name" type="text" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="contact.label.email">E-mail professionnel</label>
+          <input id="c-email" type="email" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="contact.label.company">Entreprise</label>
+          <input id="c-company" type="text" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="contact.label.branch">Vous êtes intéressé par</label>
+          <select id="c-branch" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+            <option value="marketing" data-i18n="contact.label.branch.mkt">Marketing digital</option>
+            <option value="automation" data-i18n="contact.label.branch.auto">Automatisation IA</option>
+            <option value="both" data-i18n="contact.label.branch.both" selected>Les deux</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:20px;">
+          <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="contact.label.message">Votre message</label>
+          <textarea id="c-message" rows="4" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px; font-family:inherit; resize:vertical;"></textarea>
+        </div>
+        <button type="submit" id="c-submit" class="btn-lg mkt" style="width:100%; border:none; cursor:pointer;" data-i18n="contact.submit">Envoyer ma demande</button>
+        <div id="c-success" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(61,220,151,0.1); border:1px solid var(--ok, #3ddc97); text-align:center;">
+          <strong data-i18n="contact.success.h">Message envoyé !</strong>
+          <p style="color:var(--text-muted); font-size:13.5px; margin-top:4px;" data-i18n="contact.success.p">Nous revenons vers vous sous 48h.</p>
+        </div>
+        <div id="c-error" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(255,97,97,0.1); border:1px solid #ff6161; text-align:center; color:#ff6161; font-size:13.5px;" data-i18n="contact.error">Une erreur est survenue.</div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-i18n="footer.tagline">Marketing de performance & automatisation IA, depuis Haïti.</span>
+    <span style="display:flex; gap:16px; flex-wrap:wrap;">
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="careers.html" data-i18n="nav.careers">Carrières</a>
+      <a href="privacy.html">Confidentialité</a>
+      <a href="terms.html">CGU</a>
+      <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
+      <a href="barometre.html">Baromètre Digital Haïti</a>
+      <a href="cercle.html">Le Cercle</a>
+      <a href="createurs.html">Hub Créateurs</a>
+      <a href="nos-createurs.html">Créateurs Vérifiés</a>
+    </span>
+    <span style="display:flex; gap:14px; flex-wrap:wrap; font-family:var(--mono); font-size:11.5px;">
+      <a href="https://www.linkedin.com/company/zile-group" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://www.instagram.com/zilegroup" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://wa.me/50900000000" target="_blank" rel="noopener">WhatsApp</a>
+    </span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/i18n.js"></script>
+<script src="assets/contact-form.js"></script>
+</body>
+</html>

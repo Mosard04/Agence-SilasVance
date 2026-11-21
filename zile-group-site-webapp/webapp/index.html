@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connexion — Espace Client</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="login-screen">
+  <div class="login-lang">
+    <button data-lang="fr">FR</button>
+    <button data-lang="en">EN</button>
+    <button data-lang="es">ES</button>
+  </div>
+  <div class="login-card">
+    <div class="login-logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></div>
+    <p class="sub" data-i18n="login.sub">Connectez-vous pour suivre vos projets en temps réel.</p>
+
+    <form id="login-form">
+      <div class="field">
+        <label data-i18n="login.email">Adresse e-mail</label>
+        <input type="email" id="login-email" required autocomplete="username">
+      </div>
+      <div class="field">
+        <label data-i18n="login.password">Mot de passe</label>
+        <input type="password" id="login-password" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn" data-i18n="login.submit">Se connecter</button>
+      <p class="login-error" id="login-error" data-i18n="login.error">Identifiants incorrects.</p>
+    </form>
+
+    <div class="demo-note">
+      <span data-i18n="login.demo">Démo : client@demo.com / demo123</span>
+      <div style="margin-top:8px;"><button id="fill-demo" type="button" style="background:none;border:1px solid var(--line);color:var(--gold);padding:5px 10px;border-radius:999px;font-size:11.5px;cursor:pointer;">↳ Remplir automatiquement</button></div>
+    </div>
+  </div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

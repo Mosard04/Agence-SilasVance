@@ -1,0 +1,82 @@
+const express = require('express');
+const db = require('../db');
+
+const router = express.Router();
+
+// ============================================================
+// AIRTABLE HOOK — placeholder for your real credentials.
+//
+// Once you have an Airtable account + base, set these as
+// environment variables (never hardcode them in this file):
+//
+//   AIRTABLE_API_KEY=pat_xxxxxxxxxxxx      (Airtable Personal Access Token)
+//   AIRTABLE_BASE_ID=appXXXXXXXXXXXXXX     (your base ID, starts with "app")
+//   AIRTABLE_TABLE_NAME=CompteurTempsReel  (the table name, exact match)
+//
+// Expected table structure in Airtable (one row, updated monthly):
+//   Column "HoursDestroyed"   (Number) — heures de tâches répétitives détruites ce mois-ci
+//   Column "RevenueGenerated" (Number) — $ USD de CA généré par les agents IA ce mois-ci
+//   Column "ErrorsAvoided"    (Number) — erreurs humaines évitées grâce au CRM ce mois-ci
+//   Column "Month"            (Text)   — ex: "2026-08"
+//
+// Why the API key lives here (server-side) and not in the site's
+// JS files: an Airtable key placed in frontend code is visible to
+// anyone who views the page source, and could be used to read or
+// even edit your whole base. Keeping it here, read only from
+// process.env, is what keeps it private.
+// ============================================================
+
+async function fetchFromAirtable() {
+  const { AIRTABLE_API_KEY, AIRTABLE_BASE_ID, AIRTABLE_TABLE_NAME } = process.env;
+  if (!AIRTABLE_API_KEY || !AIRTABLE_BASE_ID || !AIRTABLE_TABLE_NAME) return null;
+
+  const url = `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${encodeURIComponent(AIRTABLE_TABLE_NAME)}?maxRecords=1&sort[0][field]=Month&sort[0][direction]=desc`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${AIRTABLE_API_KEY}` } });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const rec = data.records && data.records[0];
+  if (!rec) return null;
+
+  return {
+    hoursDestroyed: Number(rec.fields.HoursDestroyed) || 0,
+    revenueGenerated: Number(rec.fields.RevenueGenerated) || 0,
+    errorsAvoided: Number(rec.fields.ErrorsAvoided) || 0,
+    month: rec.fields.Month || new Date().toISOString().slice(0, 7),
+    source: 'airtable',
+  };
+}
+
+function readLocal() {
+  const row = db.get('stats').find({ id: 1 }).value() || { hoursDestroyed: 0, revenueGenerated: 0, errorsAvoided: 0 };
+  return { ...row, source: 'local' };
+}
+
+router.get('/counters', async (req, res) => {
+  try {
+    const airtable = await fetchFromAirtable();
+    if (airtable) return res.json(airtable);
+  } catch (err) {
+    // Airtable unreachable/misconfigured — fall through to local data rather than error out.
+  }
+  res.json(readLocal());
+});
+
+// Manual update — used until Airtable is connected, or as a simple internal override.
+// Protected by a shared secret (set STATS_ADMIN_SECRET as an env var) rather than
+// full user auth, since this is an internal-only tool, not client-facing.
+router.post('/counters', (req, res) => {
+  const secret = req.headers['x-admin-secret'];
+  if (!process.env.STATS_ADMIN_SECRET || secret !== process.env.STATS_ADMIN_SECRET) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const { hoursDestroyed, revenueGenerated, errorsAvoided } = req.body || {};
+  db.get('stats').find({ id: 1 }).assign({
+    hoursDestroyed: Number(hoursDestroyed) || 0,
+    revenueGenerated: Number(revenueGenerated) || 0,
+    errorsAvoided: Number(errorsAvoided) || 0,
+    month: new Date().toISOString().slice(0, 7),
+  }).write();
+  res.json({ ok: true });
+});
+
+module.exports = router;

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tarifs — Zile Group</title>
+<meta name="description" content="Deux abonnements clairs : Marketing et Automatisation IA & CRM — à partir de 200 USD/mois.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.tier-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:30px 26px; display:flex; flex-direction:column; position:relative; }
+.tier-card.featured{ border-color:var(--gold); box-shadow:0 0 0 1px var(--gold); }
+.tier-badge{ position:absolute; top:-13px; left:50%; transform:translateX(-50%); background:var(--gold); color:#241a05; font-family:var(--mono); font-size:11px; font-weight:700; padding:4px 14px; border-radius:999px; white-space:nowrap; }
+.tier-name{ font-family:var(--display); font-size:19px; font-weight:700; margin-top:6px; }
+.tier-desc{ color:var(--text-muted); font-size:13.5px; margin-top:6px; min-height:36px; }
+.tier-price{ margin-top:16px; display:flex; align-items:baseline; gap:4px; }
+.tier-price .num{ font-family:var(--display); font-size:32px; font-weight:700; }
+.tier-price .period{ color:var(--text-muted); font-size:13px; }
+.tier-feats{ list-style:none; padding:0; margin:20px 0; display:flex; flex-direction:column; gap:10px; flex:1; }
+.tier-feats li{ font-size:13.5px; display:flex; gap:8px; align-items:flex-start; }
+.tier-feats li::before{ content:"✓"; color:var(--auto); font-weight:700; flex-shrink:0; }
+.tier-cta{ text-align:center; padding:11px; border-radius:999px; font-weight:600; font-size:14px; }
+.track-head{ text-align:center; max-width:520px; margin:0 auto 30px; }
+.track-divider{ display:flex; align-items:center; gap:16px; margin:70px 0 40px; }
+.track-divider hr{ flex:1; border:none; border-top:1px solid var(--line); }
+</style>
+<!-- Analytics respectueux de la vie privée (Plausible ou Umami) — voir /site/README-analytics.txt
+<script defer data-domain="TON-DOMAINE.com" src="https://plausible.io/js/script.js"></script>
+-->
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html" data-i18n="nav.marketing">Marketing</a>
+      <a href="automation.html" data-i18n="nav.automation">Automatisation</a>
+      <a href="pricing.html" style="color:var(--gold)" data-i18n="nav.pricing">Tarifs</a>
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="contact.html" data-i18n="nav.contact">Nous contacter</a>
+    </div>
+    <div class="lang-switch">
+      <button data-lang="fr">FR</button>
+      <button data-lang="en">EN</button>
+      <button data-lang="es">ES</button>
+    </div>
+  </div>
+</nav>
+
+<header style="padding:70px 0 30px; text-align:center;">
+  <div class="wrap" style="max-width:620px; margin:0 auto;">
+    <p class="eyebrow" data-i18n="pricing.eyebrow">Tarifs</p>
+    <h1 style="font-size:clamp(28px,4vw,40px); margin-top:12px;" data-i18n="pricing.h1">Une grille claire, pas un mystère</h1>
+    <p style="margin-top:14px; color:var(--text-muted);" data-i18n="pricing.p">Les prix ci-dessous sont des points de départ réels...</p>
+  </div>
+</header>
+
+<section class="section" style="padding-top:10px;">
+  <div class="wrap">
+
+    <!-- MARKETING TRACK -->
+    <div class="track-head">
+      <p class="eyebrow" style="color:var(--mkt)" data-i18n="pricing.mkt.h2">Abonnement Marketing</p>
+      <p style="color:var(--text-muted); margin-top:8px; font-size:14.5px;" data-i18n="pricing.mkt.sub">Acquisition, tunnels de vente, contenu...</p>
+    </div>
+    <div class="grid-2">
+      <div class="tier-card">
+        <div class="tier-name" data-i18n="mktT1.name">Essentiel</div>
+        <div class="tier-desc" data-i18n="mktT1.desc">Un canal publicitaire, une conversion optimisée.</div>
+        <div class="tier-price"><span class="num" data-i18n="mktT1.price">200</span><span style="font-size:18px;">$</span><span class="period" data-i18n="mktT1.period">/mois</span></div>
+        <ul class="tier-feats">
+          <li data-i18n="mktT1.f1">1 canal publicitaire</li>
+          <li data-i18n="mktT1.f2">1 tunnel de vente / landing page</li>
+          <li data-i18n="mktT1.f3">Contenu court mensuel</li>
+          <li data-i18n="mktT1.f4">Rapport hebdomadaire</li>
+        </ul>
+        <a href="contact.html?branch=marketing" class="tier-cta" style="background:var(--surface-2); color:var(--text); border:1px solid var(--line);" data-i18n="mktT1.cta">Commencer</a>
+      </div>
+      <div class="tier-card featured">
+        <span class="tier-badge" data-i18n="mktT2.badge">Le plus populaire</span>
+        <div class="tier-name" data-i18n="mktT2.name">Croissance</div>
+        <div class="tier-desc" data-i18n="mktT2.desc">Acquisition multi-canal, pilotée par la donnée.</div>
+        <div class="tier-price"><span class="num" style="color:var(--mkt);" data-i18n="mktT2.price">450</span><span style="font-size:18px; color:var(--mkt);">$</span><span class="period" data-i18n="mktT2.period">/mois</span></div>
+        <ul class="tier-feats">
+          <li data-i18n="mktT2.f1">Meta + Google + LinkedIn Ads combinés</li>
+          <li data-i18n="mktT2.f2">Tunnels de vente multiples, testés en continu</li>
+          <li data-i18n="mktT2.f3">SEO & contenu piloté par la donnée</li>
+          <li data-i18n="mktT2.f4">Réseau d'influenceurs locaux inclus</li>
+        </ul>
+        <a href="contact.html?branch=marketing" class="tier-cta" style="background:var(--mkt); color:#1a0d08;" data-i18n="mktT2.cta">Choisir Croissance</a>
+      </div>
+    </div>
+
+    <!-- IA & CRM TRACK -->
+    <div class="track-divider"><hr></div>
+    <div class="track-head">
+      <p class="eyebrow" style="color:var(--auto)" data-i18n="pricing.ia.h2">Abonnement Automatisation IA & CRM</p>
+      <p style="color:var(--text-muted); margin-top:8px; font-size:14.5px;" data-i18n="pricing.ia.sub">Agents IA, CRM, flux automatisés...</p>
+    </div>
+    <div class="grid-2">
+      <div class="tier-card">
+        <div class="tier-name" data-i18n="iaT1.name">Essentiel</div>
+        <div class="tier-desc" data-i18n="iaT1.desc">Un agent IA, un CRM configuré.</div>
+        <div class="tier-price"><span class="num" data-i18n="iaT1.price">250</span><span style="font-size:18px;">$</span><span class="period" data-i18n="iaT1.period">/mois</span></div>
+        <ul class="tier-feats">
+          <li data-i18n="iaT1.f1">1 agent IA autonome</li>
+          <li data-i18n="iaT1.f2">CRM configuré pour votre activité</li>
+          <li data-i18n="iaT1.f3">1 flux de travail automatisé</li>
+          <li data-i18n="iaT1.f4">Rapport hebdomadaire</li>
+        </ul>
+        <a href="contact.html?branch=automation" class="tier-cta" style="background:var(--surface-2); color:var(--text); border:1px solid var(--line);" data-i18n="iaT1.cta">Commencer</a>
+      </div>
+      <div class="tier-card featured">
+        <span class="tier-badge" data-i18n="iaT2.badge">Le plus populaire</span>
+        <div class="tier-name" data-i18n="iaT2.name">Croissance</div>
+        <div class="tier-desc" data-i18n="iaT2.desc">Système complet, ventes et marketing alignés.</div>
+        <div class="tier-price"><span class="num" style="color:var(--auto);" data-i18n="iaT2.price">500</span><span style="font-size:18px; color:var(--auto);">$</span><span class="period" data-i18n="iaT2.period">/mois</span></div>
+        <ul class="tier-feats">
+          <li data-i18n="iaT2.f1">Agents IA multiples</li>
+          <li data-i18n="iaT2.f2">CRM complet avec tableaux de bord temps réel</li>
+          <li data-i18n="iaT2.f3">Smarketing — ventes et marketing alignés</li>
+          <li data-i18n="iaT2.f4">Prospection augmentée + automatisations</li>
+        </ul>
+        <a href="contact.html?branch=automation" class="tier-cta" style="background:var(--auto); color:#06201d;" data-i18n="iaT2.cta">Choisir Croissance</a>
+      </div>
+    </div>
+
+    <!-- BUNDLE -->
+    <div class="track-divider"><hr></div>
+    <div class="wrap" style="max-width:420px; padding:0;">
+      <div class="tier-card" style="border-color:var(--gold);">
+        <span class="badge" style="width:fit-content; border-color:var(--gold); color:var(--gold);" data-i18n="bundle.badge">Sur-mesure</span>
+        <div class="tier-name" data-i18n="bundle.name">Zile Complet</div>
+        <div class="tier-desc" data-i18n="bundle.desc">Les deux abonnements combinés, intégrations personnalisées.</div>
+        <div class="tier-price" style="margin-top:26px;"><span class="num" style="font-size:22px; color:var(--gold);" data-i18n="bundle.price">Sur devis</span></div>
+        <ul class="tier-feats">
+          <li data-i18n="bundle.f1">Marketing + Automatisation IA & CRM combinés</li>
+          <li data-i18n="bundle.f2">Intégrations personnalisées</li>
+          <li data-i18n="bundle.f3">Accompagnement dédié</li>
+          <li data-i18n="bundle.f4">Facturation adaptée (USD/EUR/HTG)</li>
+        </ul>
+        <a href="contact.html?branch=both" class="tier-cta" style="background:var(--gold); color:#241a05;" data-i18n="bundle.cta">Discuter de mon projet</a>
+      </div>
+    </div>
+
+    <p style="text-align:center; margin-top:40px; color:var(--text-muted); font-size:13.5px;" data-i18n="pricing.note">Tous les forfaits incluent la garantie 7 jours...</p>
+    <p style="text-align:center; margin-top:10px; color:var(--text-muted); font-size:12.5px;">💳 Paiement par virement bancaire ou MonCash — les détails vous sont envoyés avec votre premier devis.</p>
+    <p class="social-proof-text" style="text-align:center; font-family:var(--mono); font-size:12.5px; color:var(--text-muted); margin-top:10px;"></p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-i18n="footer.tagline">Marketing de performance & automatisation IA, depuis Haïti.</span>
+    <span style="display:flex; gap:16px; flex-wrap:wrap;">
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="careers.html" data-i18n="nav.careers">Carrières</a>
+      <a href="privacy.html">Confidentialité</a>
+      <a href="terms.html">CGU</a>
+      <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
+      <a href="barometre.html">Baromètre Digital Haïti</a>
+      <a href="cercle.html">Le Cercle</a>
+      <a href="createurs.html">Hub Créateurs</a>
+      <a href="nos-createurs.html">Créateurs Vérifiés</a>
+    </span>
+    <span style="display:flex; gap:14px; flex-wrap:wrap; font-family:var(--mono); font-size:11.5px;">
+      <a href="https://www.linkedin.com/company/zile-group" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://www.instagram.com/zilegroup" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://wa.me/50900000000" target="_blank" rel="noopener">WhatsApp</a>
+    </span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/i18n.js"></script>
+<script src="assets/social-proof.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

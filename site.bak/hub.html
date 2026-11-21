@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zile Creator Hub — outils gratuits pour créateurs</title>
+<meta name="description" content="Script viral, téléprompteur, assets de montage et Neuro-Score : gratuits pour les créateurs.">
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#101a2e;--mut:#5b6580;--line:#d5dbe8;--blue:#1d2b64;--red:#d93a52;--gold:#b8800a;--ok:#14794a;--chip:#e3e8f4}
+@media (prefers-color-scheme:dark){:root{--bg:#0c1224;--card:#151d36;--ink:#eaeefb;--mut:#9aa6c8;--line:#27325a;--blue:#8fa4ff;--red:#ff6b81;--gold:#f0b83a;--ok:#4cd694;--chip:#1f2a4d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+header,main{max-width:980px;margin:auto;padding:0 20px}header{padding-top:26px;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+h1{font:700 clamp(26px,5vw,38px)/1.1 Georgia,serif;margin:0 0 6px}h2{font:700 22px Georgia,serif;margin:4px 0}h3{margin:0 0 4px;font-size:16px}
+.mut{color:var(--mut);font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+#nav{display:flex;gap:6px;overflow-x:auto;padding:12px 20px;max-width:980px;margin:auto}
+#nav button,.s{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:99px;cursor:pointer;font:inherit;font-size:14px;white-space:nowrap}
+#nav button[aria-selected=true]{background:var(--blue);color:var(--bg);border-color:var(--blue)}
+.s{border-radius:8px;padding:7px 12px;font-size:13px;margin:4px 4px 0 0}
+.p{background:var(--red);color:#fff;border:0;padding:11px 18px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;margin-top:14px}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}textarea{min-height:140px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.blk{border-left:4px solid var(--blue);padding:6px 12px;margin:10px 0;background:var(--bg);border-radius:0 8px 8px 0}.blk b{color:var(--blue)}
+.bar{height:10px;background:var(--chip);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--red)}
+.big{font:700 52px/1 Georgia,serif;color:var(--red)}.tag{display:inline-block;background:var(--chip);border-radius:6px;padding:2px 8px;font-size:12px;margin-right:4px}
+.note{border:1px dashed var(--gold);padding:10px 12px;border-radius:8px;font-size:14px;margin:12px 0}.err{color:var(--red);font-size:14px;margin-top:8px}
+.step{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.step span{padding:4px 10px;border-radius:99px;background:var(--chip);font-size:13px}.step span.on{background:var(--ok);color:#fff}
+#tp{position:fixed;inset:0;background:#000;color:#fff;z-index:20;display:none;overflow:hidden}
+#tpt{position:absolute;left:8%;right:8%;text-align:center;line-height:1.5;white-space:pre-wrap}
+#tp .ctl{position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:rgba(0,0,0,.85);display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center}
+#tp .ctl button{background:#fff;color:#000;border:0;padding:8px 14px;border-radius:8px;font:inherit;cursor:pointer}#tp .ctl input{width:110px;padding:0}#tp .ctl label{margin:0;color:#fff}
+</style>
+</head>
+<body>
+<header><div><h1>Zile Creator Hub</h1><p class="mut" style="margin:0">Les outils qui te font gagner des heures de préparation. Gratuit pour les créateurs.</p></div><button class="s" id="out" hidden>Déconnexion</button></header>
+<nav id="nav" role="tablist"></nav>
+<main id="view"></main>
+<div id="tp" aria-label="Téléprompteur"><div id="tpt"></div>
+<div class="ctl"><button id="tpPlay">Pause</button><label>Vitesse <input id="tpSp" type="range" min="10" max="200" value="60"></label><label>Taille <input id="tpSz" type="range" min="24" max="90" value="44"></label><button id="tpMir">Miroir</button><button id="tpRst">Début</button><button id="tpX">Fermer</button></div></div>
+<script src="/assets/hub.js"></script>
+</body>
+</html>
