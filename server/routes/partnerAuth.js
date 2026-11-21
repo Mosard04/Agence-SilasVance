@@ -1,5 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { z } = require('zod');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
@@ -7,6 +8,7 @@ const { requirePartnerAuth, SECRET } = require('../middleware/partnerAuth');
 const sec = require('../middleware/security');
 
 const router = express.Router();
+const LoginSchema = z.object({ email: z.string().max(1000).optional().default(''), password: z.string().max(1000).optional().default('') });
 const COOKIE = 'partner_token';
 const SESSION = '2h';
 const COOKIE_MAX_AGE = 2 * 60 * 60 * 1000;
@@ -30,8 +32,10 @@ const revoke = partnerId => db.query('UPDATE partners SET token_version = token_
 const getPartner = async id => (await db.query('SELECT * FROM partners WHERE id = $1', [id])).rows[0];
 
 router.post('/login', ah(async (req, res) => {
-  const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 254);
-  const pw = String((req.body || {}).password || '').slice(0, 200);
+  const parsed = LoginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(401).json({ error: 'invalid_credentials' });
+  const email = String(parsed.data.email).trim().toLowerCase().slice(0, 254);
+  const pw = String(parsed.data.password).slice(0, 200);
 
   const partner = (await db.query('SELECT * FROM partners WHERE email = $1', [email])).rows[0];
   const passOk = (await password.verify(partner ? partner.password_hash : DUMMY_HASH, pw, partner ? partner.password_algo : 'bcrypt')) && !!partner;

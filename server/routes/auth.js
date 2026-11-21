@@ -1,5 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { z } = require('zod');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
@@ -7,6 +8,8 @@ const { requireAuth, SECRET } = require('../middleware/auth');
 const sec = require('../middleware/security');
 
 const router = express.Router();
+const LoginSchema = z.object({ email: z.string().max(1000).optional().default(''), password: z.string().max(1000).optional().default('') });
+const PasswordChangeSchema = z.object({ current: z.string().max(1000).optional().default(''), next: z.string().max(1000).optional().default('') });
 const COOKIE = 'token';
 const SESSION = '2h';
 const COOKIE_MAX_AGE = 2 * 60 * 60 * 1000; // 2h
@@ -34,8 +37,10 @@ function issue(res, user) {
 const revoke = userId => db.query('UPDATE users SET token_version = token_version + 1 WHERE id = $1', [userId]);
 
 router.post('/login', ah(async (req, res) => {
-  const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 254);
-  const pw = String((req.body || {}).password || '').slice(0, 200);
+  const parsed = LoginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(401).json({ error: 'invalid_credentials' });
+  const email = String(parsed.data.email).trim().toLowerCase().slice(0, 254);
+  const pw = String(parsed.data.password).slice(0, 200);
 
   const { rows } = await db.query('SELECT * FROM users WHERE email = $1', [email]);
   const user = rows[0];
@@ -102,7 +107,9 @@ router.post('/password', requireAuth, ah(async (req, res) => {
   const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.uid]);
   const user = rows[0];
   if (!user) return res.status(401).json({ error: 'unauthenticated' });
-  const b = req.body || {};
+  const parsed = PasswordChangeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(401).json({ error: 'invalid_credentials' });
+  const b = parsed.data;
   const currentOk = await password.verify(user.password_hash, String(b.current || '').slice(0, 200), user.password_algo);
   if (!currentOk) {
     sec.log('client_password_bad_current', req, { id: user.id });

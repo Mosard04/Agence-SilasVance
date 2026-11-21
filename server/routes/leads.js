@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const { z } = require('zod');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 const sec = require('../middleware/security');
@@ -14,12 +15,25 @@ const CTRL = new RegExp('[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u
 const text = (v, n) => (typeof v === 'string' ? v.replace(CTRL, '').trim().slice(0, n) : '');
 const line = (v, n) => text(v, n).replace(/[\r\n\t]+/g, ' ');
 
+// Forme attendue du corps de requête — rejette tout ce qui n'est pas une chaîne
+// (objet, tableau, nombre...) avant même d'atteindre la logique métier ci-dessous.
+const LeadSchema = z.object({
+  name: z.string().max(1000).optional().default(''),
+  email: z.string().max(1000).optional().default(''),
+  company: z.string().max(1000).optional().default(''),
+  branch: z.string().max(50).optional().default(''),
+  message: z.string().max(10000).optional().default(''),
+  website: z.string().max(1000).optional().default(''), // piège à robots
+});
+
 // Public endpoint — a prospect filling the contact form is not authenticated yet.
 router.post('/', ah(async (req, res) => {
-  const b = req.body || {};
+  const parsed = LeadSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'missing_fields' });
+  const b = parsed.data;
 
   // Piège à robots : un champ caché "website" que seuls les robots remplissent.
-  if (typeof b.website === 'string' && b.website.trim()) return res.status(201).json({ ok: true }); // faux succès : le robot ne sait pas qu'il est repéré
+  if (b.website.trim()) return res.status(201).json({ ok: true }); // faux succès : le robot ne sait pas qu'il est repéré
 
   const name = line(b.name, 100), email = line(b.email, 254).toLowerCase(), message = text(b.message, 2000);
   if (!name || !email || !message) return res.status(400).json({ error: 'missing_fields' });

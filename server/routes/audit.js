@@ -1,8 +1,19 @@
 const express = require('express');
+const { z } = require('zod');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
+
+const AuditSchema = z.object({
+  company: z.string().max(1000).optional().default(''),
+  website: z.string().max(1000).optional().default(''),
+  challenge: z.string().max(10).optional().default(''),
+  revenue: z.string().max(10).optional().default(''),
+  wantsZoom: z.boolean().optional().default(false),
+  objection: z.string().max(10).optional().default(''),
+  email: z.string().max(1000).optional().default(''),
+});
 
 const CHALLENGE_LABELS = {
   A: 'Réponses trop lentes / clients perdus',
@@ -19,7 +30,9 @@ const OBJECTION_LABELS = {
 };
 
 router.post('/', ah(async (req, res) => {
-  const { company, website, challenge, revenue, wantsZoom, objection, email } = req.body || {};
+  const parsed = AuditSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'missing_fields' });
+  const { company, website, challenge, revenue, wantsZoom, objection, email } = parsed.data;
 
   if (!company || !email) return res.status(400).json({ error: 'missing_fields' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'invalid_email' });

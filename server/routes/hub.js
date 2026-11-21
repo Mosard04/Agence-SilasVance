@@ -1,9 +1,25 @@
 // Creator Hub — API côté créateur. Monté sur /api/hub (voir server.js)
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { z } = require('zod');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
+
+const SignupSchema = z.object({
+  email: z.string().max(1000).optional().default(''),
+  name: z.string().max(1000).optional().default(''),
+  password: z.string().max(1000).optional().default(''),
+  handle: z.string().max(1000).optional().default(''),
+  niche: z.string().max(1000).optional().default(''),
+  platforms: z.array(z.string().max(100)).max(6).optional().default([]),
+  country: z.string().max(10).optional().default(''),
+  marketingConsent: z.boolean().optional().default(false),
+});
+const LoginSchema = z.object({
+  email: z.string().max(1000).optional().default(''),
+  password: z.string().max(1000).optional().default(''),
+});
 
 const router = express.Router();
 // TODO-MANUEL (HTTPS) : en ligne, mets NODE_ENV=production et sers le site en HTTPS, sinon le cookie sécurisé ne s'active pas.
@@ -32,7 +48,9 @@ router.get('/plans', (req, res) => res.json({ plans: publicPlans(), currency: 'U
 
 /* ---------------- Auth ---------------- */
 router.post('/signup', ah(async (req, res) => {
-  const b = req.body || {};
+  const parsed = SignupSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'E-mail invalide' });
+  const b = parsed.data;
   const email = String(b.email || '').trim().toLowerCase();
   const name = String(b.name || '').trim().slice(0, 80);
   const pw = String(b.password || '');
@@ -54,12 +72,14 @@ router.post('/signup', ah(async (req, res) => {
 }));
 
 router.post('/login', ah(async (req, res) => {
-  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const parsed = LoginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(401).json({ error: 'Identifiants incorrects' });
+  const email = String(parsed.data.email || '').trim().toLowerCase();
   const c = (await db.query('SELECT * FROM creators WHERE email = $1', [email])).rows[0];
   const bad = () => res.status(401).json({ error: 'Identifiants incorrects' });
   if (!c) return bad();
   if (c.lock_until && new Date(c.lock_until).getTime() > Date.now()) return res.status(423).json({ error: 'Compte verrouillé 15 minutes. Réessaie plus tard.' });
-  const pw = String((req.body || {}).password || '');
+  const pw = String(parsed.data.password || '');
   if (!(await password.verify(c.password_hash, pw, c.password_algo))) {
     const fails = (c.failed_attempts || 0) + 1;
     await db.query('UPDATE creators SET failed_attempts = $2, lock_until = $3 WHERE id = $1', [

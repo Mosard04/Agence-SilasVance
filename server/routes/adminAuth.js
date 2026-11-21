@@ -1,5 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { z } = require('zod');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
@@ -8,6 +9,11 @@ const sec = require('../middleware/security');
 const totp = require('../middleware/totp');
 
 const router = express.Router();
+const LoginSchema = z.object({
+  email: z.string().max(1000).optional().default(''),
+  password: z.string().max(1000).optional().default(''),
+  code: z.string().max(100).optional().default(''),
+});
 const COOKIE = 'admin_token';
 const SESSION = '2h'; // plus court qu'avant (4 h) : le compte admin est le plus sensible
 const COOKIE_MAX_AGE = 2 * 60 * 60 * 1000;
@@ -64,9 +70,11 @@ async function checkSecondFactor(admin, code, req) {
 }
 
 router.post('/login', ah(async (req, res) => {
-  const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 254);
-  const pw = String((req.body || {}).password || '').slice(0, 200);
-  const code = String((req.body || {}).code || '').slice(0, 32);
+  const parsed = LoginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(401).json({ error: 'invalid_credentials' });
+  const email = String(parsed.data.email).trim().toLowerCase().slice(0, 254);
+  const pw = String(parsed.data.password).slice(0, 200);
+  const code = String(parsed.data.code).slice(0, 32);
 
   const admin = (await db.query('SELECT * FROM admins WHERE email = $1', [email])).rows[0];
   const passOk = (await password.verify(admin ? admin.password_hash : DUMMY_HASH, pw, admin ? admin.password_algo : 'bcrypt')) && !!admin;

@@ -1,11 +1,28 @@
 const express = require('express');
+const { z } = require('zod');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
 
+const ApplicationSchema = z.object({
+  firstName: z.string().max(1000).optional().default(''),
+  lastName: z.string().max(1000).optional().default(''),
+  email: z.string().max(1000).optional().default(''),
+  phone: z.string().max(1000).optional().default(''),
+  instagram: z.string().max(1000).optional().default(''),
+  tiktok: z.string().max(1000).optional().default(''),
+  niche: z.string().max(1000).optional().default(''),
+  followers: z.number().finite().nonnegative().max(1e9).optional().default(0),
+  acceptedCharter: z.boolean().optional().default(false),
+  referredBy: z.string().max(1000).optional().default(''),
+  publicOptIn: z.boolean().optional().default(false),
+});
+
 router.post('/', ah(async (req, res) => {
-  const { firstName, lastName, email, phone, instagram, tiktok, niche, followers, acceptedCharter, referredBy, publicOptIn } = req.body || {};
+  const parsed = ApplicationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'missing_fields' });
+  const { firstName, lastName, email, phone, instagram, tiktok, niche, followers, acceptedCharter, referredBy, publicOptIn } = parsed.data;
 
   if (!firstName || !lastName || !email || !niche) {
     return res.status(400).json({ error: 'missing_fields' });
