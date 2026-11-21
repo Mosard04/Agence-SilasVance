@@ -1,12 +1,8 @@
 const express = require('express');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
-
-function nextId(collection) {
-  const items = db.get(collection).value();
-  return items.length ? Math.max(...items.map(i => i.id)) + 1 : 1;
-}
 
 const CHALLENGE_LABELS = {
   A: 'Réponses trop lentes / clients perdus',
@@ -22,7 +18,7 @@ const OBJECTION_LABELS = {
   D: 'Préfère avancer par écrit d\'abord',
 };
 
-router.post('/', (req, res) => {
+router.post('/', ah(async (req, res) => {
   const { company, website, challenge, revenue, wantsZoom, objection, email } = req.body || {};
 
   if (!company || !email) return res.status(400).json({ error: 'missing_fields' });
@@ -30,28 +26,29 @@ router.post('/', (req, res) => {
   if (!['A', 'B', 'C'].includes(revenue)) return res.status(400).json({ error: 'invalid_revenue' });
 
   const auditType = revenue === 'A' ? 'standard' : 'personalized'; // A -> auto report, B/C -> 48h personal video
+  const wantsZoomBool = wantsZoom === true;
 
-  const record = {
-    id: nextId('audits'),
-    company: String(company).slice(0, 200),
-    website: String(website || '').slice(0, 300),
-    challenge: CHALLENGE_LABELS[challenge] ? challenge : null,
-    revenue,
-    wantsZoom: wantsZoom === true,
-    objection: !wantsZoom && OBJECTION_LABELS[objection] ? objection : null,
-    email: String(email).slice(0, 200),
-    auditType,
-    status: 'new',
-    created_at: new Date().toISOString(),
-  };
-
-  db.get('audits').push(record).write();
+  await db.query(
+    `INSERT INTO audits (company, website, challenge, revenue, wants_zoom, objection, email, audit_type, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'new')`,
+    [
+      String(company).slice(0, 200),
+      String(website || '').slice(0, 300),
+      CHALLENGE_LABELS[challenge] ? challenge : null,
+      revenue,
+      wantsZoomBool,
+      !wantsZoomBool && OBJECTION_LABELS[objection] ? objection : null,
+      String(email).slice(0, 200),
+      auditType,
+    ]
+  );
   res.status(201).json({ ok: true, auditType });
-});
+}));
 
 // Public, aggregate-only — for honest social proof (how many audits requested).
-router.get('/count', (req, res) => {
-  res.json({ count: db.get('audits').value().length });
-});
+router.get('/count', ah(async (req, res) => {
+  const { rows } = await db.query('SELECT count(*) FROM audits');
+  res.json({ count: +rows[0].count });
+}));
 
 module.exports = router;

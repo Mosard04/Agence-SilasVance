@@ -1,19 +1,14 @@
-const fs = require('fs');
-const path = require('path');
+const db = require('../db');
 
-const LOG_DIR = path.join(__dirname, '..', 'logs');
-const LOG_FILE = path.join(LOG_DIR, 'security.log');
-
-// Journal d'audit append-only (une ligne JSON par événement) — qui a fait quoi, sans mot de passe.
-function log(event, req, extra) {
+// Journal d'audit immuable en base (table audit_logs) — qui a fait quoi, sans mot de passe.
+// Appelé sans "await" par les routes (fire-and-forget) : un échec d'écriture du journal
+// ne doit jamais faire échouer la requête métier en cours.
+async function log(event, req, extra) {
   try {
-    fs.mkdirSync(LOG_DIR, { recursive: true });
-    const line = JSON.stringify(Object.assign({
-      ts: new Date().toISOString(),
-      event,
-      ip: req && req.ip,
-    }, extra || {}));
-    fs.appendFileSync(LOG_FILE, line + '\n');
+    await db.query(
+      'INSERT INTO audit_logs (event, ip, extra) VALUES ($1, $2, $3)',
+      [event, req && req.ip, JSON.stringify(extra || {})]
+    );
   } catch (err) {
     console.error('sec.log a échoué :', err.message);
   }

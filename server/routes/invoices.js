@@ -1,18 +1,19 @@
 const express = require('express');
 const PDFDocument = require('pdfkit');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/:id/pdf', requireAuth, (req, res) => {
-  const invoice = db.get('invoices')
-    .find({ id: Number(req.params.id), client_id: req.user.clientId })
-    .value();
+router.get('/:id/pdf', requireAuth, ah(async (req, res) => {
+  const invoice = (await db.query(
+    'SELECT * FROM invoices WHERE id = $1 AND client_id = $2', [Number(req.params.id), req.user.clientId]
+  )).rows[0];
 
   if (!invoice) return res.status(404).send('Facture introuvable.');
 
-  const client = db.get('clients').find({ id: invoice.client_id }).value();
+  const client = (await db.query('SELECT * FROM clients WHERE id = $1', [invoice.client_id])).rows[0];
 
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${invoice.code}.pdf"`);
@@ -37,9 +38,10 @@ router.get('/:id/pdf', requireAuth, (req, res) => {
 
   // Meta table
   doc.fontSize(11).font('Helvetica');
+  const dueDate = invoice.due_date ? new Date(invoice.due_date).toISOString().slice(0, 10) : '—';
   const rows = [
     ['Client', client.name],
-    ["Date d'échéance", invoice.due_date],
+    ["Date d'échéance", dueDate],
     ['Statut', statusLabel],
   ];
   rows.forEach(([label, value]) => {
@@ -54,13 +56,13 @@ router.get('/:id/pdf', requireAuth, (req, res) => {
   // Amount
   doc.fontSize(12).fillColor('#8a90a6').text('Montant dû');
   doc.fontSize(26).font('Helvetica-Bold').fillColor('#12151c')
-    .text(`${invoice.amount.toFixed(2)} ${invoice.currency}`);
+    .text(`${Number(invoice.amount).toFixed(2)} ${invoice.currency}`);
 
   doc.moveDown(3);
   doc.fontSize(9).fillColor('#999999').font('Helvetica')
     .text('Document généré automatiquement par l\'Espace Client Zile Group.', { align: 'left' });
 
   doc.end();
-});
+}));
 
 module.exports = router;

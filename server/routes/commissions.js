@@ -1,43 +1,44 @@
 const express = require('express');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 const { requirePartnerAuth } = require('../middleware/partnerAuth');
 
 const router = express.Router();
 
 // Row-level isolation: a partner only ever sees commission events tied to
 // their own partnerId — same principle already applied to client data.
-router.get('/', requirePartnerAuth, (req, res) => {
-  const partner = db.get('partners').find({ id: req.partner.pid }).value();
+router.get('/', requirePartnerAuth, ah(async (req, res) => {
+  const partner = (await db.query('SELECT * FROM partners WHERE id = $1', [req.partner.pid])).rows[0];
   if (!partner) return res.status(404).json({ error: 'not_found' });
 
-  const events = db.get('commission_events').filter({ partnerId: partner.id }).value();
+  const events = (await db.query('SELECT * FROM commission_events WHERE partner_id = $1', [partner.id])).rows;
 
-  const rows = events.map(ev => {
-    const invoice = db.get('invoices').find({ id: ev.invoiceId }).value();
+  const rows = (await Promise.all(events.map(async ev => {
+    const invoice = (await db.query('SELECT * FROM invoices WHERE id = $1', [ev.invoice_id])).rows[0];
     if (!invoice) return null;
-    const client = db.get('clients').find({ id: invoice.client_id }).value();
+    const client = (await db.query('SELECT * FROM clients WHERE id = $1', [invoice.client_id])).rows[0];
 
-    const commission = Math.round((invoice.amount * partner.commissionRate) / 100 * 100) / 100;
+    const commission = Math.round((Number(invoice.amount) * Number(partner.commission_rate)) / 100 * 100) / 100;
 
     // Real, honest state machine — never inferred, always derived from the
     // actual invoice status plus whether an admin has recorded a real payout.
     let status;
     if (invoice.status !== 'paid') status = 'pending'; // client hasn't paid yet
-    else if (ev.payoutStatus === 'paid_out') status = 'paid_out'; // partner has been paid
+    else if (ev.payout_status === 'paid_out') status = 'paid_out'; // partner has been paid
     else status = 'due'; // client paid, partner payout still owed
 
     return {
       id: ev.id,
       client: client ? client.name : 'Client',
       invoiceCode: invoice.code,
-      invoiceAmount: invoice.amount,
+      invoiceAmount: Number(invoice.amount),
       currency: invoice.currency,
-      rate: partner.commissionRate,
+      rate: Number(partner.commission_rate),
       commission,
       description: ev.description,
       status,
     };
-  }).filter(Boolean);
+  }))).filter(Boolean);
 
   const totals = rows.reduce((acc, r) => {
     if (r.status === 'pending') acc.pending += r.commission;
@@ -47,10 +48,10 @@ router.get('/', requirePartnerAuth, (req, res) => {
   }, { pending: 0, due: 0, paidOut: 0 });
 
   res.json({
-    partner: { name: partner.name, role: partner.role, department: partner.department, commissionRate: partner.commissionRate },
+    partner: { name: partner.name, role: partner.role, department: partner.department, commissionRate: Number(partner.commission_rate) },
     totals,
     rows,
   });
-});
+}));
 
 module.exports = router;

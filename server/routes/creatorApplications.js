@@ -1,14 +1,10 @@
 const express = require('express');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
 
-function nextId(collection) {
-  const items = db.get(collection).value();
-  return items.length ? Math.max(...items.map(i => i.id)) + 1 : 1;
-}
-
-router.post('/', (req, res) => {
+router.post('/', ah(async (req, res) => {
   const { firstName, lastName, email, phone, instagram, tiktok, niche, followers, acceptedCharter, referredBy, publicOptIn } = req.body || {};
 
   if (!firstName || !lastName || !email || !niche) {
@@ -21,30 +17,24 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'charter_not_accepted' });
   }
 
-  const application = {
-    id: nextId('creator_applications'),
-    firstName: String(firstName).slice(0, 100),
-    lastName: String(lastName).slice(0, 100),
-    email: String(email).slice(0, 200),
-    phone: String(phone || '').slice(0, 40),
-    instagram: String(instagram || '').slice(0, 200),
-    tiktok: String(tiktok || '').slice(0, 200),
-    niche: String(niche).slice(0, 100),
-    followers: Number(followers) || 0,
-    referredBy: String(referredBy || '').toLowerCase().trim().slice(0, 200),
-    publicOptIn: publicOptIn === true,
-    acceptedCharter: true,
-    status: 'en_attente', // en_attente | approuve | refuse
-    created_at: new Date().toISOString(),
-  };
-
-  db.get('creator_applications').push(application).write();
+  await db.query(
+    `INSERT INTO creator_applications (first_name, last_name, email, phone, instagram, tiktok, niche, followers,
+                                        referred_by, public_opt_in, accepted_charter, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,'en_attente')`,
+    [
+      String(firstName).slice(0, 100), String(lastName).slice(0, 100), String(email).slice(0, 200),
+      String(phone || '').slice(0, 40), String(instagram || '').slice(0, 200), String(tiktok || '').slice(0, 200),
+      String(niche).slice(0, 100), Number(followers) || 0,
+      String(referredBy || '').toLowerCase().trim().slice(0, 200), publicOptIn === true,
+    ]
+  );
   res.status(201).json({ ok: true });
-});
+}));
 
 // Public, aggregate-only — for honest social proof on the site.
-router.get('/count', (req, res) => {
-  res.json({ count: db.get('creator_applications').value().length });
-});
+router.get('/count', ah(async (req, res) => {
+  const { rows } = await db.query('SELECT count(*) FROM creator_applications');
+  res.json({ count: +rows[0].count });
+}));
 
 module.exports = router;

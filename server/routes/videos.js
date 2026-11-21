@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 const { requirePartnerAuth } = require('../middleware/partnerAuth');
 const sec = require('../middleware/security');
 
@@ -49,21 +50,16 @@ function rateOk(pid) {
   if (arr.length >= MAX_PER_HOUR) { hits.set(pid, arr); return false; }
   arr.push(t); hits.set(pid, arr); return true;
 }
-
-function nextId(collection) {
-  const items = db.get(collection).value();
-  return items.length ? Math.max(...items.map(i => i.id)) + 1 : 1;
-}
 const str = (v, n) => String(Array.isArray(v) ? v[0] : (v == null ? '' : v)).trim().slice(0, n); // toujours du texte, jamais un tableau/objet
 
 // A partner (video editor, content creator...) submits a raw video for review.
-router.post('/', requirePartnerAuth, (req, res) => {
-  const partner = db.get('partners').find({ id: req.partner.pid }).value();
+router.post('/', requirePartnerAuth, ah(async (req, res) => {
+  const partner = (await db.query('SELECT * FROM partners WHERE id = $1', [req.partner.pid])).rows[0];
   if (!partner || !partner.active) return res.status(403).json({ error: 'forbidden' });
 
   // Contrôles AVANT de recevoir le fichier : on ne gaspille ni bande passante ni disque.
-  const mine = db.get('videos').filter({ partnerId: partner.id }).value();
-  const used = mine.reduce((s, v) => s + (v.size || 0), 0);
+  const mine = (await db.query('SELECT status, size FROM videos WHERE partner_id = $1', [partner.id])).rows;
+  const used = mine.reduce((s, v) => s + (Number(v.size) || 0), 0);
   const open = mine.filter(v => ['submitted', 'in_review'].includes(v.status)).length;
   if (open >= MAX_OPEN || used + (+req.headers['content-length'] || 0) > PARTNER_QUOTA) {
     return res.status(413).json({ error: 'quota_exceeded', message: 'Quota atteint : attends la revue de tes vidéos en cours ou contacte-nous.' });
@@ -73,7 +69,7 @@ router.post('/', requirePartnerAuth, (req, res) => {
     return res.status(429).json({ error: 'too_many_uploads', message: 'Trop d’envois récents. Réessaie dans une heure.' });
   }
 
-  upload.single('video')(req, res, (err) => {
+  upload.single('video')(req, res, async (err) => {
     const tmp = req.file && req.file.path;
     const fail = msg => { if (tmp) fs.unlink(tmp, () => {}); return res.status(400).json({ error: 'upload_failed', message: msg }); };
     if (err) return fail(`Fichier invalide ou trop volumineux (${MAX_MB}MB max, formats vidéo uniquement).`);
@@ -86,33 +82,35 @@ router.post('/', requirePartnerAuth, (req, res) => {
     try { fs.renameSync(tmp, path.join(UPLOAD_DIR, filename)); } catch (e) { return fail('Erreur serveur, réessaie.'); }
 
     const platform = str(req.body.platform, 20).toLowerCase();
-    const id = nextId('videos');
-    db.get('videos').push({
-      id,
-      partnerId: partner.id,
-      partnerName: partner.name,
-      client: str(req.body.client, 200),
-      description: str(req.body.description, 500),
-      platform: PLATFORMS.includes(platform) ? platform : 'non précisé',
-      filename,
-      originalName: path.basename(String(req.file.originalname)).replace(/[\u0000-\u001f<>"\\/]/g, '_').slice(0, 150),
-      size: req.file.size,
-      status: 'submitted', // submitted -> in_review -> approved -> published (or rejected)
-      createdAt: new Date().toISOString(),
-    }).write();
-
-    res.status(201).json({ ok: true, id });
+    try {
+      const { rows } = await db.query(
+        `INSERT INTO videos (partner_id, partner_name, client, description, platform, filename, original_name, size, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'submitted') RETURNING id`,
+        [
+          partner.id, partner.name, str(req.body.client, 200), str(req.body.description, 500),
+          PLATFORMS.includes(platform) ? platform : 'non précisé', filename,
+          path.basename(String(req.file.originalname)).replace(new RegExp('[\u0000-\u001f<>"\\/]', 'g'), '_').slice(0, 150),
+          req.file.size,
+        ]
+      );
+      res.status(201).json({ ok: true, id: rows[0].id });
+    } catch (e) {
+      return fail('Erreur serveur, réessaie.');
+    }
   });
-});
+}));
 
 // A partner sees only their own submissions and current status.
-router.get('/', requirePartnerAuth, (req, res) => {
-  const rows = db.get('videos').filter({ partnerId: req.partner.pid }).value().slice().reverse();
+router.get('/', requirePartnerAuth, ah(async (req, res) => {
+  const { rows } = await db.query(
+    'SELECT id, client, description, platform, original_name, status, created_at FROM videos WHERE partner_id = $1 ORDER BY created_at DESC',
+    [req.partner.pid]
+  );
   res.json(rows.map(v => ({
     id: v.id, client: v.client, description: v.description, platform: v.platform,
-    originalName: v.originalName, status: v.status, createdAt: v.createdAt,
+    originalName: v.original_name, status: v.status, createdAt: v.created_at,
   })));
-});
+}));
 
 // À utiliser dans la route admin GET /videos/:id/file : n'accepte qu'un nom de fichier simple situé
 // DANS le dossier d'envoi (aucun "..", aucun chemin), et renvoie null sinon.

@@ -1,7 +1,8 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
 const path = require('path');
 const db = require('../db');
+const password = require('../lib/password');
+const ah = require('../lib/asyncRoute');
 const { requireAdminAuth } = require('../middleware/adminAuth');
 const { videoPath } = require('./videos');
 const sec = require('../middleware/security');
@@ -11,11 +12,6 @@ router.use(sec.noStore);
 router.use(requireAdminAuth); // every route below requires an admin session
 
 const TIER_THRESHOLD = 50; // points pour passer Créateur Élite
-
-function nextId(collection) {
-  const items = db.get(collection).value();
-  return items.length ? Math.max(...items.map(i => i.id)) + 1 : 1;
-}
 
 /* ---------- Validation : tout ce qui vient du navigateur est converti et borné ---------- */
 const str = (v, n) => String(v == null ? '' : Array.isArray(v) ? v[0] : v).trim().slice(0, n);
@@ -29,73 +25,85 @@ const pwProblem = (pw, email) => sec.weakPassword(String(pw == null ? '' : pw), 
 const audit = (req, action, extra) => sec.log('admin_action', req, Object.assign({ admin: req.admin && req.admin.aid, action }, extra || {}));
 
 // ---- Overview ----
-router.get('/overview', (req, res) => {
-  const invoices = db.get('invoices').value();
+router.get('/overview', ah(async (req, res) => {
+  const [leads, audits, clients, partners, invoices] = await Promise.all([
+    db.query('SELECT count(*) FROM leads'),
+    db.query('SELECT count(*) FROM audits'),
+    db.query('SELECT count(*) FROM clients'),
+    db.query('SELECT count(*) FROM partners'),
+    db.query('SELECT status, amount FROM invoices'),
+  ]);
+  const inv = invoices.rows;
   res.json({
-    leads: db.get('leads').value().length,
-    audits: db.get('audits').value().length,
-    clients: db.get('clients').value().length,
-    partners: db.get('partners').value().length,
-    invoicesPaid: invoices.filter(i => i.status === 'paid').length,
-    invoicesPending: invoices.filter(i => i.status !== 'paid').length,
-    revenuePaid: invoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.amount, 0),
+    leads: +leads.rows[0].count,
+    audits: +audits.rows[0].count,
+    clients: +clients.rows[0].count,
+    partners: +partners.rows[0].count,
+    invoicesPaid: inv.filter(i => i.status === 'paid').length,
+    invoicesPending: inv.filter(i => i.status !== 'paid').length,
+    revenuePaid: inv.filter(i => i.status === 'paid').reduce((s, i) => s + Number(i.amount), 0),
   });
-});
+}));
 
 // ---- Leads ----
-router.get('/leads', (req, res) => {
-  res.json(db.get('leads').value().slice().reverse());
-});
+router.get('/leads', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM leads ORDER BY created_at DESC')).rows);
+}));
 
 // ---- Audits (Audit Boomerang submissions) ----
-router.get('/audits', (req, res) => {
-  res.json(db.get('audits').value().slice().reverse());
-});
+router.get('/audits', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM audits ORDER BY created_at DESC')).rows);
+}));
 
 // ---- Clients ----
-router.get('/clients', (req, res) => {
-  const clients = db.get('clients').value();
-  res.json(clients.map(c => {
-    const user = db.get('users').find({ client_id: c.id }).value();
-    const invoices = db.get('invoices').filter({ client_id: c.id }).value();
+router.get('/clients', ah(async (req, res) => {
+  const clients = (await db.query('SELECT * FROM clients')).rows;
+  const rows = await Promise.all(clients.map(async c => {
+    const user = (await db.query('SELECT email FROM users WHERE client_id = $1', [c.id])).rows[0];
+    const invoices = (await db.query('SELECT amount FROM invoices WHERE client_id = $1', [c.id])).rows;
     return {
       id: c.id, name: c.name, status: c.status,
       loginEmail: user ? user.email : null,
-      totalInvoiced: invoices.reduce((s, i) => s + i.amount, 0),
+      totalInvoiced: invoices.reduce((s, i) => s + Number(i.amount), 0),
     };
   }));
-});
+  res.json(rows);
+}));
 
-router.post('/clients', (req, res) => {
+router.post('/clients', ah(async (req, res) => {
   const b = req.body || {};
   const companyName = str(b.companyName, 120), contactName = str(b.contactName, 80), email = mail(b.email);
   if (!companyName || !contactName || !email || !b.password) return res.status(400).json({ error: 'missing_fields' });
   const weak = pwProblem(b.password, email);
   if (weak) return res.status(400).json({ error: 'weak_password', message: weak });
-  if (db.get('users').find({ email }).value()) return res.status(409).json({ error: 'email_taken' });
+  if ((await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
 
-  const clientId = nextId('clients');
-  db.get('clients').push({ id: clientId, name: companyName, status: 'active' }).write();
-  db.get('users').push({
-    id: nextId('users'), email, password_hash: bcrypt.hashSync(String(b.password), 12),
-    name: contactName, client_id: clientId, tokenVersion: 0,
-  }).write();
-  db.get('chatbot_stats').push({ client_id: clientId, handled: 0, avg_reply: '—', satisfaction: '—' }).write();
+  const clientId = await db.run(async client => {
+    const { rows } = await client.query('INSERT INTO clients (name, status) VALUES ($1, $2) RETURNING id', [companyName, 'active']);
+    const id = rows[0].id;
+    await client.query(
+      'INSERT INTO users (email, password_hash, password_algo, name, client_id, token_version) VALUES ($1,$2,$3,$4,$5,0)',
+      [email, await password.hash(b.password), 'argon2', contactName, id]
+    );
+    await client.query("INSERT INTO chatbot_stats (client_id, handled, avg_reply, satisfaction) VALUES ($1,0,'—','—')", [id]);
+    return id;
+  });
 
   audit(req, 'client_created', { clientId });
   res.status(201).json({ ok: true, clientId });
-});
+}));
 
 // ---- Partners ----
-router.get('/partners', (req, res) => {
-  const partners = db.get('partners').value();
-  res.json(partners.map(p => {
-    const events = db.get('commission_events').filter({ partnerId: p.id }).value();
-    return { id: p.id, name: p.name, email: p.email, role: p.role, department: p.department, commissionRate: p.commissionRate, active: p.active, commissionCount: events.length };
+router.get('/partners', ah(async (req, res) => {
+  const partners = (await db.query('SELECT * FROM partners')).rows;
+  const rows = await Promise.all(partners.map(async p => {
+    const events = (await db.query('SELECT id FROM commission_events WHERE partner_id = $1', [p.id])).rows;
+    return { id: p.id, name: p.name, email: p.email, role: p.role, department: p.department, commissionRate: Number(p.commission_rate), active: p.active, commissionCount: events.length };
   }));
-});
+  res.json(rows);
+}));
 
-router.post('/partners', (req, res) => {
+router.post('/partners', ah(async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 80), role = str(b.role, 80), email = mail(b.email);
   if (!name || !email || !b.password || !role) return res.status(400).json({ error: 'missing_fields' });
@@ -103,130 +111,145 @@ router.post('/partners', (req, res) => {
   if (weak) return res.status(400).json({ error: 'weak_password', message: weak });
   const commissionRate = rate(b.commissionRate, 10);
   if (commissionRate === null) return res.status(400).json({ error: 'invalid_rate', message: 'Le taux de commission doit être entre 0 et 100.' });
-  if (db.get('partners').find({ email }).value()) return res.status(409).json({ error: 'email_taken' });
+  if ((await db.query('SELECT id FROM partners WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
 
-  const id = nextId('partners');
-  db.get('partners').push({
-    id, email, password_hash: bcrypt.hashSync(String(b.password), 12),
-    name, role, department: str(b.department, 80), commissionRate,
-    active: true, tokenVersion: 0, failedAttempts: 0, lockUntil: null,
-  }).write();
+  const { rows } = await db.query(
+    `INSERT INTO partners (email, password_hash, password_algo, name, role, department, commission_rate, active, token_version)
+     VALUES ($1,$2,'argon2',$3,$4,$5,$6,true,0) RETURNING id`,
+    [email, await password.hash(b.password), name, role, str(b.department, 80), commissionRate]
+  );
+  const id = rows[0].id;
 
   audit(req, 'partner_created', { partnerId: id, commissionRate });
   res.status(201).json({ ok: true, id });
-});
+}));
 
-// Nouveau : désactiver / réactiver un partenaire. La désactivation coupe ses sessions immédiatement.
-router.post('/partners/:id/active', (req, res) => {
-  const p = db.get('partners').find({ id: idOf(req.params.id) }).value();
+// Désactiver / réactiver un partenaire. La désactivation coupe ses sessions immédiatement.
+router.post('/partners/:id/active', ah(async (req, res) => {
+  const p = (await db.query('SELECT * FROM partners WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!p) return res.status(404).json({ error: 'not_found' });
   const active = (req.body || {}).active === true;
-  db.get('partners').find({ id: p.id }).assign(active ? { active } : { active, tokenVersion: (p.tokenVersion || 0) + 1 }).write();
+  if (active) await db.query('UPDATE partners SET active = true WHERE id = $1', [p.id]);
+  else await db.query('UPDATE partners SET active = false, token_version = token_version + 1 WHERE id = $1', [p.id]);
   audit(req, 'partner_active', { partnerId: p.id, active });
   res.json({ ok: true, active });
-});
+}));
 
-// Nouveau : réinitialiser le mot de passe d'un partenaire (mot de passe temporaire que tu lui transmets).
-router.post('/partners/:id/password', (req, res) => {
-  const p = db.get('partners').find({ id: idOf(req.params.id) }).value();
+// Réinitialiser le mot de passe d'un partenaire (mot de passe temporaire que tu lui transmets).
+router.post('/partners/:id/password', ah(async (req, res) => {
+  const p = (await db.query('SELECT * FROM partners WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!p) return res.status(404).json({ error: 'not_found' });
   const weak = pwProblem((req.body || {}).password, p.email);
   if (weak) return res.status(400).json({ error: 'weak_password', message: weak });
-  db.get('partners').find({ id: p.id }).assign({ password_hash: bcrypt.hashSync(String(req.body.password), 12), tokenVersion: (p.tokenVersion || 0) + 1, failedAttempts: 0, lockUntil: null }).write();
+  await db.query(
+    'UPDATE partners SET password_hash = $2, password_algo = $3, token_version = token_version + 1, failed_attempts = 0, lock_until = NULL WHERE id = $1',
+    [p.id, await password.hash(req.body.password), 'argon2']
+  );
   audit(req, 'partner_password_reset', { partnerId: p.id });
   res.json({ ok: true });
-});
+}));
 
 // ---- Invoices (needed to link a commission to a real invoice) ----
-router.get('/invoices', (req, res) => {
-  const invoices = db.get('invoices').value();
-  res.json(invoices.map(i => {
-    const client = db.get('clients').find({ id: i.client_id }).value();
-    return { id: i.id, code: i.code, client: client ? client.name : '—', amount: i.amount, currency: i.currency, status: i.status };
+router.get('/invoices', ah(async (req, res) => {
+  const invoices = (await db.query('SELECT * FROM invoices')).rows;
+  const rows = await Promise.all(invoices.map(async i => {
+    const client = (await db.query('SELECT name FROM clients WHERE id = $1', [i.client_id])).rows[0];
+    return { id: i.id, code: i.code, client: client ? client.name : '—', amount: Number(i.amount), currency: i.currency, status: i.status };
   }));
-});
+  res.json(rows);
+}));
 
-router.post('/commissions', (req, res) => {
+router.post('/commissions', ah(async (req, res) => {
   const b = req.body || {};
   const partnerId = idOf(b.partnerId), invoiceId = idOf(b.invoiceId);
   if (!partnerId || !invoiceId) return res.status(400).json({ error: 'missing_fields' });
-  if (!db.get('partners').find({ id: partnerId }).value()) return res.status(404).json({ error: 'partner_not_found' });
-  if (!db.get('invoices').find({ id: invoiceId }).value()) return res.status(404).json({ error: 'invoice_not_found' });
+  if (!(await db.query('SELECT id FROM partners WHERE id = $1', [partnerId])).rows[0]) return res.status(404).json({ error: 'partner_not_found' });
+  if (!(await db.query('SELECT id FROM invoices WHERE id = $1', [invoiceId])).rows[0]) return res.status(404).json({ error: 'invoice_not_found' });
   // Avant : la même facture pouvait être liée deux fois au même partenaire → commission versée en double.
-  if (db.get('commission_events').find({ partnerId, invoiceId }).value()) return res.status(409).json({ error: 'already_exists', message: 'Cette commission existe déjà pour ce partenaire et cette facture.' });
+  if ((await db.query('SELECT id FROM commission_events WHERE partner_id = $1 AND invoice_id = $2', [partnerId, invoiceId])).rows[0]) {
+    return res.status(409).json({ error: 'already_exists', message: 'Cette commission existe déjà pour ce partenaire et cette facture.' });
+  }
 
-  const id = nextId('commission_events');
-  db.get('commission_events').push({ id, partnerId, invoiceId, description: str(b.description, 300), payoutStatus: 'not_paid' }).write();
+  const { rows } = await db.query(
+    "INSERT INTO commission_events (partner_id, invoice_id, description, payout_status) VALUES ($1,$2,$3,'not_paid') RETURNING id",
+    [partnerId, invoiceId, str(b.description, 300)]
+  );
+  const id = rows[0].id;
   audit(req, 'commission_created', { id, partnerId, invoiceId });
   res.status(201).json({ ok: true, id });
-});
+}));
 
 // All commission events across every partner, fully resolved — for the admin's own view.
-router.get('/commissions', (req, res) => {
-  const events = db.get('commission_events').value();
-  const rows = events.map(ev => {
-    const partner = db.get('partners').find({ id: ev.partnerId }).value();
-    const invoice = db.get('invoices').find({ id: ev.invoiceId }).value();
+router.get('/commissions', ah(async (req, res) => {
+  const events = (await db.query('SELECT * FROM commission_events ORDER BY id DESC')).rows;
+  const rows = (await Promise.all(events.map(async ev => {
+    const partner = (await db.query('SELECT * FROM partners WHERE id = $1', [ev.partner_id])).rows[0];
+    const invoice = (await db.query('SELECT * FROM invoices WHERE id = $1', [ev.invoice_id])).rows[0];
     if (!partner || !invoice) return null;
-    const commission = Math.round((invoice.amount * partner.commissionRate) / 100 * 100) / 100;
+    const commission = Math.round((Number(invoice.amount) * Number(partner.commission_rate)) / 100 * 100) / 100;
     let status;
     if (invoice.status !== 'paid') status = 'pending';
-    else if (ev.payoutStatus === 'paid_out') status = 'paid_out';
+    else if (ev.payout_status === 'paid_out') status = 'paid_out';
     else status = 'due';
-    return { id: ev.id, partner: partner.name, invoiceCode: invoice.code, amount: invoice.amount, currency: invoice.currency, commission, status, description: ev.description };
-  }).filter(Boolean);
-  res.json(rows.reverse());
-});
+    return { id: ev.id, partner: partner.name, invoiceCode: invoice.code, amount: Number(invoice.amount), currency: invoice.currency, commission, status, description: ev.description };
+  }))).filter(Boolean);
+  res.json(rows);
+}));
 
 // Mark a commission as actually paid out (after a real Wise/Payoneer/bank transfer).
-router.post('/commissions/:id/mark-paid', (req, res) => {
-  const ev = db.get('commission_events').find({ id: idOf(req.params.id) }).value();
+router.post('/commissions/:id/mark-paid', ah(async (req, res) => {
+  const ev = (await db.query('SELECT * FROM commission_events WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!ev) return res.status(404).json({ error: 'not_found' });
-  if (ev.payoutStatus === 'paid_out') return res.status(409).json({ error: 'already_paid_out' });
+  if (ev.payout_status === 'paid_out') return res.status(409).json({ error: 'already_paid_out' });
   // Avant : on pouvait marquer « versée » une commission dont le client n'avait pas encore payé la facture.
-  const invoice = db.get('invoices').find({ id: ev.invoiceId }).value();
+  const invoice = (await db.query('SELECT * FROM invoices WHERE id = $1', [ev.invoice_id])).rows[0];
   if (!invoice || invoice.status !== 'paid') return res.status(409).json({ error: 'invoice_not_paid', message: 'La facture du client n’est pas encore payée.' });
-  db.get('commission_events').find({ id: ev.id }).assign({ payoutStatus: 'paid_out', paidOutAt: new Date().toISOString() }).write();
-  audit(req, 'commission_paid_out', { id: ev.id, partnerId: ev.partnerId, invoiceId: ev.invoiceId });
+  await db.query("UPDATE commission_events SET payout_status = 'paid_out', paid_out_at = now() WHERE id = $1", [ev.id]);
+  audit(req, 'commission_paid_out', { id: ev.id, partnerId: ev.partner_id, invoiceId: ev.invoice_id });
   res.json({ ok: true });
-});
+}));
 
 // ---- Live counter-band stats ----
-router.get('/stats', (req, res) => {
-  res.json(db.get('stats').find({ id: 1 }).value() || { hoursDestroyed: 0, revenueGenerated: 0, errorsAvoided: 0 });
-});
+router.get('/stats', ah(async (req, res) => {
+  const row = (await db.query('SELECT * FROM stats WHERE id = 1')).rows[0];
+  res.json(row
+    ? { hoursDestroyed: Number(row.hours_destroyed), revenueGenerated: Number(row.revenue_generated), errorsAvoided: Number(row.errors_avoided) }
+    : { hoursDestroyed: 0, revenueGenerated: 0, errorsAvoided: 0 });
+}));
 
-router.post('/stats', (req, res) => {
+router.post('/stats', ah(async (req, res) => {
   const b = req.body || {};
   const n = v => { const x = Number(v); return Number.isFinite(x) && x >= 0 && x <= 1e9 ? x : 0; }; // ce compteur est PUBLIC sur le site
-  db.get('stats').find({ id: 1 }).assign({
-    hoursDestroyed: n(b.hoursDestroyed), revenueGenerated: n(b.revenueGenerated), errorsAvoided: n(b.errorsAvoided),
-    month: new Date().toISOString().slice(0, 7),
-  }).write();
+  await db.query(
+    `INSERT INTO stats (id, hours_destroyed, revenue_generated, errors_avoided, month) VALUES (1,$1,$2,$3,$4)
+     ON CONFLICT (id) DO UPDATE SET hours_destroyed = EXCLUDED.hours_destroyed,
+       revenue_generated = EXCLUDED.revenue_generated, errors_avoided = EXCLUDED.errors_avoided, month = EXCLUDED.month`,
+    [n(b.hoursDestroyed), n(b.revenueGenerated), n(b.errorsAvoided), new Date().toISOString().slice(0, 7)]
+  );
   audit(req, 'stats_updated');
   res.json({ ok: true });
-});
+}));
 
 // ---- Video submission queue (SOP M3 / Assistant Monteur Vidéo IA) ----
-router.get('/videos', (req, res) => {
-  res.json(db.get('videos').value().slice().reverse());
-});
+router.get('/videos', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM videos ORDER BY created_at DESC')).rows);
+}));
 
 const ALLOWED_VIDEO_STATUSES = ['submitted', 'in_review', 'approved', 'published', 'rejected'];
-router.post('/videos/:id/status', (req, res) => {
+router.post('/videos/:id/status', ah(async (req, res) => {
   const { status } = req.body || {};
   if (!ALLOWED_VIDEO_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid_status' });
-  const v = db.get('videos').find({ id: idOf(req.params.id) }).value();
+  const v = (await db.query('SELECT id FROM videos WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!v) return res.status(404).json({ error: 'not_found' });
-  db.get('videos').find({ id: v.id }).assign({ status }).write();
+  await db.query('UPDATE videos SET status = $2 WHERE id = $1', [v.id, status]);
   audit(req, 'video_status', { id: v.id, status });
   res.json({ ok: true });
-});
+}));
 
 // Un fichier envoyé par un partenaire est une donnée NON FIABLE : on ne l'affiche jamais comme une page.
 const VIDEO_MIME = { mp4: 'video/mp4', mov: 'video/quicktime', avi: 'video/x-msvideo', webm: 'video/webm' };
-router.get('/videos/:id/file', (req, res) => {
-  const v = db.get('videos').find({ id: idOf(req.params.id) }).value();
+router.get('/videos/:id/file', ah(async (req, res) => {
+  const v = (await db.query('SELECT * FROM videos WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!v) return res.status(404).send('Vidéo introuvable.');
   const filePath = videoPath(v.filename); // refuse tout chemin hors du dossier d'envoi
   if (!filePath) return res.status(404).send('Fichier introuvable sur le disque.');
@@ -240,15 +263,15 @@ router.get('/videos/:id/file', (req, res) => {
   res.sendFile(filePath, { dotfiles: 'deny' }, (err) => {
     if (err && !res.headersSent) res.status(404).send('Fichier introuvable sur le disque.');
   });
-});
+}));
 
 // ---- Creator/Influencer applications (Hub) ----
-router.get('/creator-applications', (req, res) => {
-  res.json(db.get('creator_applications').value().slice().reverse());
-});
+router.get('/creator-applications', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM creator_applications ORDER BY created_at DESC')).rows);
+}));
 
-router.post('/creator-applications/:id/approve', (req, res) => {
-  const app = db.get('creator_applications').find({ id: idOf(req.params.id) }).value();
+router.post('/creator-applications/:id/approve', ah(async (req, res) => {
+  const app = (await db.query('SELECT * FROM creator_applications WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!app) return res.status(404).json({ error: 'not_found' });
   if (app.status !== 'en_attente') return res.status(409).json({ error: 'already_processed' });
 
@@ -261,133 +284,133 @@ router.post('/creator-applications/:id/approve', (req, res) => {
   const depositAmount = b.depositAmount == null || b.depositAmount === '' ? 500 : money(b.depositAmount, 100000);
   if (commissionRate === null) return res.status(400).json({ error: 'invalid_rate', message: 'Le taux de commission doit être entre 0 et 100.' });
   if (depositAmount === null) return res.status(400).json({ error: 'invalid_amount' });
-  if (db.get('partners').find({ email }).value()) return res.status(409).json({ error: 'email_taken' });
+  if ((await db.query('SELECT id FROM partners WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
 
-  const id = nextId('partners');
-  db.get('partners').push({
-    id, email, password_hash: bcrypt.hashSync(String(b.password), 12),
-    name: `${str(app.firstName, 60)} ${str(app.lastName, 60)}`.trim(),
-    role: 'Créateur / Influenceur', department: '', commissionRate,
-    active: true, tokenVersion: 0, failedAttempts: 0, lockUntil: null,
-    // Champs spécifiques créateur
-    type: 'creator', niche: app.niche, instagram: app.instagram, tiktok: app.tiktok, followers: app.followers,
-    points: 0, tier: 'Créateur Validé', verified: true, publicOptIn: app.publicOptIn === true,
-    // Caution remboursable — jamais des frais non remboursables. Statut mis à jour
-    // manuellement par l'admin une fois le paiement réel reçu/rendu (voir vue Créateurs).
-    depositAmount, depositStatus: 'en_attente', // en_attente | recue | remboursee
-  }).write();
+  const passwordHash = await password.hash(b.password);
+  const result = await db.run(async client => {
+    const { rows } = await client.query(
+      `INSERT INTO partners (email, password_hash, password_algo, name, role, department, commission_rate, active, token_version,
+                              type, niche, instagram, tiktok, followers, points, tier, verified, public_opt_in, deposit_amount, deposit_status)
+       VALUES ($1,$2,'argon2',$3,'Créateur / Influenceur','',$4,true,0,
+               'creator',$5,$6,$7,$8,0,'Créateur Validé',true,$9,$10,'en_attente') RETURNING id`,
+      [email, passwordHash, `${str(app.first_name, 60)} ${str(app.last_name, 60)}`.trim(), commissionRate,
+       app.niche, app.instagram, app.tiktok, app.followers, app.public_opt_in === true, depositAmount]
+    );
+    const id = rows[0].id;
+    await client.query("UPDATE creator_applications SET status = 'approuve' WHERE id = $1", [app.id]);
 
-  db.get('creator_applications').find({ id: app.id }).assign({ status: 'approuve' }).write();
-
-  // Bonus de parrainage : +15 points au créateur qui a recommandé ce nouveau membre,
-  // uniquement si le parrain existe déjà et est bien un créateur actif.
-  // "referredBy" vient d'un formulaire PUBLIC : on refuse l'auto-parrainage.
-  let referralBonus = null;
-  const referredBy = mail(app.referredBy);
-  if (referredBy && referredBy !== email) {
-    const referrer = db.get('partners').find({ email: referredBy, type: 'creator' }).value();
-    if (referrer && referrer.active) {
-      const newPoints = (referrer.points || 0) + 15;
-      const tier = newPoints >= TIER_THRESHOLD ? 'Créateur Élite' : 'Créateur Validé';
-      db.get('partners').find({ id: referrer.id }).assign({ points: newPoints, tier }).write();
-      referralBonus = { referrerId: referrer.id, referrerName: referrer.name, newPoints };
+    // Bonus de parrainage : +15 points au créateur qui a recommandé ce nouveau membre,
+    // uniquement si le parrain existe déjà et est bien un créateur actif.
+    // "referred_by" vient d'un formulaire PUBLIC : on refuse l'auto-parrainage.
+    let referralBonus = null;
+    const referredBy = mail(app.referred_by);
+    if (referredBy && referredBy !== email) {
+      const referrer = (await client.query("SELECT * FROM partners WHERE email = $1 AND type = 'creator'", [referredBy])).rows[0];
+      if (referrer && referrer.active) {
+        const newPoints = (referrer.points || 0) + 15;
+        const tier = newPoints >= TIER_THRESHOLD ? 'Créateur Élite' : 'Créateur Validé';
+        await client.query('UPDATE partners SET points = $2, tier = $3 WHERE id = $1', [referrer.id, newPoints, tier]);
+        referralBonus = { referrerId: referrer.id, referrerName: referrer.name, newPoints };
+      }
     }
-  }
+    return { id, referralBonus };
+  });
 
-  audit(req, 'creator_approved', { applicationId: app.id, partnerId: id, commissionRate, depositAmount });
-  res.status(201).json({ ok: true, partnerId: id, referralBonus });
-});
+  audit(req, 'creator_approved', { applicationId: app.id, partnerId: result.id, commissionRate, depositAmount });
+  res.status(201).json({ ok: true, partnerId: result.id, referralBonus: result.referralBonus });
+}));
 
 // Mise à jour manuelle du statut de la caution (encaissée / remboursée) — même logique
 // honnête que les commissions : ça reflète un vrai virement fait hors-ligne, ça n'en déclenche pas un.
 const DEPOSIT_FLOW = { en_attente: ['recue'], recue: ['remboursee'], remboursee: [] }; // un remboursement suppose une caution reçue
-router.post('/creators/:id/deposit-status', (req, res) => {
+router.post('/creators/:id/deposit-status', ah(async (req, res) => {
   const { status } = req.body || {};
   if (!['en_attente', 'recue', 'remboursee'].includes(status)) return res.status(400).json({ error: 'invalid_status' });
-  const partner = db.get('partners').find({ id: idOf(req.params.id), type: 'creator' }).value();
+  const partner = (await db.query("SELECT * FROM partners WHERE id = $1 AND type = 'creator'", [idOf(req.params.id)])).rows[0];
   if (!partner) return res.status(404).json({ error: 'not_found' });
-  if (!(DEPOSIT_FLOW[partner.depositStatus || 'en_attente'] || []).includes(status)) {
-    return res.status(409).json({ error: 'invalid_transition', message: `Passage impossible de « ${partner.depositStatus} » à « ${status} ».` });
+  if (!(DEPOSIT_FLOW[partner.deposit_status || 'en_attente'] || []).includes(status)) {
+    return res.status(409).json({ error: 'invalid_transition', message: `Passage impossible de « ${partner.deposit_status} » à « ${status} ».` });
   }
-  db.get('partners').find({ id: partner.id }).assign({ depositStatus: status }).write();
-  audit(req, 'deposit_status', { partnerId: partner.id, from: partner.depositStatus, to: status });
+  await db.query('UPDATE partners SET deposit_status = $2 WHERE id = $1', [partner.id, status]);
+  audit(req, 'deposit_status', { partnerId: partner.id, from: partner.deposit_status, to: status });
   res.json({ ok: true });
-});
+}));
 
-router.post('/creator-applications/:id/reject', (req, res) => {
-  const app = db.get('creator_applications').find({ id: idOf(req.params.id) }).value();
+router.post('/creator-applications/:id/reject', ah(async (req, res) => {
+  const app = (await db.query('SELECT * FROM creator_applications WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!app) return res.status(404).json({ error: 'not_found' });
   // Avant : on pouvait « refuser » une candidature déjà approuvée, en laissant le compte partenaire actif.
   if (app.status !== 'en_attente') return res.status(409).json({ error: 'already_processed' });
-  db.get('creator_applications').find({ id: app.id }).assign({ status: 'refuse' }).write();
+  await db.query("UPDATE creator_applications SET status = 'refuse' WHERE id = $1", [app.id]);
   audit(req, 'creator_rejected', { applicationId: app.id });
   res.json({ ok: true });
-});
+}));
 
 // ---- Missions (UGC / Influence) ----
 
-function recomputeTier(partnerId) {
-  const partner = db.get('partners').find({ id: partnerId }).value();
+async function recomputeTier(client, partnerId) {
+  const partner = (await client.query('SELECT * FROM partners WHERE id = $1', [partnerId])).rows[0];
   if (!partner || partner.type !== 'creator') return;
   const tier = (partner.points || 0) >= TIER_THRESHOLD ? 'Créateur Élite' : 'Créateur Validé';
-  db.get('partners').find({ id: partnerId }).assign({ tier }).write();
+  await client.query('UPDATE partners SET tier = $2 WHERE id = $1', [partnerId, tier]);
 }
 
-router.get('/missions', (req, res) => {
-  const missions = db.get('missions').value();
-  const rows = missions.map(m => {
-    const creator = db.get('partners').find({ id: m.creatorId }).value();
+router.get('/missions', ah(async (req, res) => {
+  const missions = (await db.query('SELECT * FROM missions ORDER BY created_at DESC')).rows;
+  const rows = await Promise.all(missions.map(async m => {
+    const creator = (await db.query('SELECT name FROM partners WHERE id = $1', [m.creator_id])).rows[0];
     return { ...m, creatorName: creator ? creator.name : '—' };
-  });
-  res.json(rows.reverse());
-});
+  }));
+  res.json(rows);
+}));
 
-router.post('/missions', (req, res) => {
+router.post('/missions', ah(async (req, res) => {
   const b = req.body || {};
   const creatorId = idOf(b.creatorId), client = str(b.client, 200), agreedAmount = money(b.agreedAmount);
   if (!creatorId || !client || !b.type || b.agreedAmount == null || b.agreedAmount === '') return res.status(400).json({ error: 'missing_fields' });
   if (!['UGC', 'Influence'].includes(b.type)) return res.status(400).json({ error: 'invalid_type' });
   if (agreedAmount === null) return res.status(400).json({ error: 'invalid_amount', message: 'Montant invalide (nombre positif).' }); // avant : NaN, négatif ou infini acceptés
-  if (!db.get('partners').find({ id: creatorId }).value()) return res.status(404).json({ error: 'creator_not_found' });
+  if (!(await db.query('SELECT id FROM partners WHERE id = $1', [creatorId])).rows[0]) return res.status(404).json({ error: 'creator_not_found' });
 
-  const id = nextId('missions');
-  db.get('missions').push({
-    id, creatorId, client, type: b.type, description: str(b.description, 500), agreedAmount,
-    status: 'assignee', // assignee | livre | valide | paye
-    deliverableUrl: '', created_at: new Date().toISOString(),
-  }).write();
-
+  const { rows } = await db.query(
+    `INSERT INTO missions (creator_id, client, type, description, agreed_amount, status, deliverable_url)
+     VALUES ($1,$2,$3,$4,$5,'assignee','') RETURNING id`,
+    [creatorId, client, b.type, str(b.description, 500), agreedAmount]
+  );
+  const id = rows[0].id;
   audit(req, 'mission_created', { id, creatorId, agreedAmount });
   res.status(201).json({ ok: true, id });
-});
+}));
 
 const ALLOWED_MISSION_STATUSES = ['assignee', 'livre', 'valide', 'paye'];
 // Le circuit va dans un seul sens (on peut renvoyer une livraison au créateur). Pas de saut direct vers « payée ».
 const MISSION_FLOW = { assignee: ['livre'], livre: ['valide', 'assignee'], valide: ['paye'], paye: [] };
-router.post('/missions/:id/status', (req, res) => {
+router.post('/missions/:id/status', ah(async (req, res) => {
   const { status } = req.body || {};
   if (!ALLOWED_MISSION_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid_status' });
-  const mission = db.get('missions').find({ id: idOf(req.params.id) }).value();
+  const mission = (await db.query('SELECT * FROM missions WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!mission) return res.status(404).json({ error: 'not_found' });
   if (!(MISSION_FLOW[mission.status] || []).includes(status)) {
     return res.status(409).json({ error: 'invalid_transition', message: `Passage impossible de « ${mission.status} » à « ${status} ».` });
   }
 
-  const alreadyAwarded = mission.pointsAwarded === true || ['valide', 'paye'].includes(mission.status);
-  db.get('missions').find({ id: mission.id }).assign({ status }).write();
+  const alreadyAwarded = mission.points_awarded === true || ['valide', 'paye'].includes(mission.status);
 
-  // +10 points UNE seule fois par mission (avant : valide → livre → valide redonnait 10 points à chaque aller-retour).
-  if (status === 'valide' && !alreadyAwarded) {
-    const creator = db.get('partners').find({ id: mission.creatorId }).value();
-    if (creator) {
-      db.get('partners').find({ id: creator.id }).assign({ points: (creator.points || 0) + 10 }).write();
-      db.get('missions').find({ id: mission.id }).assign({ pointsAwarded: true }).write();
-      recomputeTier(creator.id);
+  await db.run(async client => {
+    await client.query('UPDATE missions SET status = $2 WHERE id = $1', [mission.id, status]);
+    // +10 points UNE seule fois par mission (avant : valide → livre → valide redonnait 10 points à chaque aller-retour).
+    if (status === 'valide' && !alreadyAwarded) {
+      const creator = (await client.query('SELECT * FROM partners WHERE id = $1', [mission.creator_id])).rows[0];
+      if (creator) {
+        await client.query('UPDATE partners SET points = $2 WHERE id = $1', [creator.id, (creator.points || 0) + 10]);
+        await client.query('UPDATE missions SET points_awarded = true WHERE id = $1', [mission.id]);
+        await recomputeTier(client, creator.id);
+      }
     }
-  }
+  });
 
   audit(req, 'mission_status', { id: mission.id, from: mission.status, to: status });
   res.json({ ok: true });
-});
+}));
 
 module.exports = router;

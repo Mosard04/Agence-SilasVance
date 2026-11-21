@@ -1,8 +1,9 @@
 // Creator Hub — API côté créateur. Monté sur /api/hub (voir server.js)
 const express = require('express');
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
+const password = require('../lib/password');
+const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
 // TODO-MANUEL (HTTPS) : en ligne, mets NODE_ENV=production et sers le site en HTTPS, sinon le cookie sécurisé ne s'active pas.
@@ -11,18 +12,17 @@ const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me-before-deploying'
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const { PLANS, PLAN_KEYS, publicPlans } = require('../config/hubConfig'); // prix et limites : modifie hubConfig.js
 const RANK = Object.fromEntries(PLAN_KEYS.map(k => [k, PLANS[k].rank]));
-const now = () => new Date().toISOString();
 
 const clean = c => ({ id: c.id, email: c.email, name: c.name, handle: c.handle, niche: c.niche, plan: c.plan });
 const cookieOpts = () => ({ httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 7 * 864e5 });
 
-function requireCreator(req, res, next) {
+async function requireCreator(req, res, next) {
   try {
     const p = jwt.verify(req.cookies[COOKIE], SECRET);
     if (p.role !== 'creator') throw new Error('role');
-    const c = db.get('creators').find({ id: p.cid }).value();
-    if (!c) throw new Error('unknown');
-    req.creator = c;
+    const { rows } = await db.query('SELECT * FROM creators WHERE id = $1', [p.cid]);
+    if (!rows[0]) throw new Error('unknown');
+    req.creator = rows[0];
     next();
   } catch (e) { res.status(401).json({ error: 'Non connecté' }); }
 }
@@ -31,43 +31,49 @@ function requireCreator(req, res, next) {
 router.get('/plans', (req, res) => res.json({ plans: publicPlans(), currency: 'USD' }));
 
 /* ---------------- Auth ---------------- */
-router.post('/signup', (req, res) => {
+router.post('/signup', ah(async (req, res) => {
   const b = req.body || {};
   const email = String(b.email || '').trim().toLowerCase();
   const name = String(b.name || '').trim().slice(0, 80);
-  const password = String(b.password || '');
+  const pw = String(b.password || '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'E-mail invalide' });
   if (!name) return res.status(400).json({ error: 'Nom requis' });
-  if (password.length < 8) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum' });
-  if (db.get('creators').find({ email }).value()) return res.status(409).json({ error: 'Un compte existe déjà avec cet e-mail' });
-  const c = {
-    id: db.nextId('creators'), email, password_hash: bcrypt.hashSync(password, 10), name,
-    handle: String(b.handle || '').trim().slice(0, 40), niche: String(b.niche || '').trim().slice(0, 60),
-    platforms: Array.isArray(b.platforms) ? b.platforms.slice(0, 6).map(String) : [],
-    country: String(b.country || '').slice(0, 2).toUpperCase(), plan: 'free',
-    marketingConsent: b.marketingConsent === true, // jamais coché par défaut
-    failedAttempts: 0, lockUntil: null, createdAt: now(),
-  };
-  db.get('creators').push(c).write();
+  if (pw.length < 8) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum' });
+  if ((await db.query('SELECT id FROM creators WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'Un compte existe déjà avec cet e-mail' });
+
+  const platforms = Array.isArray(b.platforms) ? b.platforms.slice(0, 6).map(String) : [];
+  const { rows } = await db.query(
+    `INSERT INTO creators (email, password_hash, password_algo, name, handle, niche, platforms, country, plan, marketing_consent)
+     VALUES ($1,$2,'argon2',$3,$4,$5,$6,$7,'free',$8) RETURNING *`,
+    [email, await password.hash(pw), name, String(b.handle || '').trim().slice(0, 40), String(b.niche || '').trim().slice(0, 60),
+     platforms, String(b.country || '').slice(0, 2).toUpperCase(), b.marketingConsent === true] // jamais coché par défaut
+  );
+  const c = rows[0];
   res.cookie(COOKIE, jwt.sign({ cid: c.id, role: 'creator' }, SECRET, { expiresIn: '7d' }), cookieOpts());
   res.status(201).json({ creator: clean(c) });
-});
+}));
 
-router.post('/login', (req, res) => {
+router.post('/login', ah(async (req, res) => {
   const email = String((req.body || {}).email || '').trim().toLowerCase();
-  const c = db.get('creators').find({ email }).value();
+  const c = (await db.query('SELECT * FROM creators WHERE email = $1', [email])).rows[0];
   const bad = () => res.status(401).json({ error: 'Identifiants incorrects' });
   if (!c) return bad();
-  if (c.lockUntil && c.lockUntil > Date.now()) return res.status(423).json({ error: 'Compte verrouillé 15 minutes. Réessaie plus tard.' });
-  if (!bcrypt.compareSync(String((req.body || {}).password || ''), c.password_hash)) {
-    const fails = (c.failedAttempts || 0) + 1;
-    db.get('creators').find({ id: c.id }).assign({ failedAttempts: fails >= MAX_FAILS ? 0 : fails, lockUntil: fails >= MAX_FAILS ? Date.now() + LOCK_MS : null }).write();
+  if (c.lock_until && new Date(c.lock_until).getTime() > Date.now()) return res.status(423).json({ error: 'Compte verrouillé 15 minutes. Réessaie plus tard.' });
+  const pw = String((req.body || {}).password || '');
+  if (!(await password.verify(c.password_hash, pw, c.password_algo))) {
+    const fails = (c.failed_attempts || 0) + 1;
+    await db.query('UPDATE creators SET failed_attempts = $2, lock_until = $3 WHERE id = $1', [
+      c.id, fails >= MAX_FAILS ? 0 : fails, fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MS) : null,
+    ]);
     return bad();
   }
-  db.get('creators').find({ id: c.id }).assign({ failedAttempts: 0, lockUntil: null }).write();
+  if (c.password_algo !== 'argon2') {
+    await db.query('UPDATE creators SET password_hash = $2, password_algo = $3 WHERE id = $1', [c.id, await password.hash(pw), 'argon2']);
+  }
+  await db.query('UPDATE creators SET failed_attempts = 0, lock_until = NULL WHERE id = $1', [c.id]);
   res.cookie(COOKIE, jwt.sign({ cid: c.id, role: 'creator' }, SECRET, { expiresIn: '7d' }), cookieOpts());
   res.json({ creator: clean(c) });
-});
+}));
 
 router.post('/logout', (req, res) => { res.clearCookie(COOKIE); res.json({ ok: true }); });
 router.get('/me', requireCreator, (req, res) => res.json({ creator: clean(req.creator) }));
@@ -98,19 +104,27 @@ function generateScript({ niche, topic, hook, dur, cta }) {
   return { hook: h, body, cta: c, words: Math.round(dur * 2.5), text: `${h}\n\n${body.join('\n\n')}\n\n${c}` };
 }
 
-router.post('/scripts', requireCreator, (req, res) => {
+router.post('/scripts', requireCreator, ah(async (req, res) => {
   const b = req.body || {}, c = req.creator;
-  const today = now().slice(0, 10);
-  const used = db.get('creator_scripts').filter(s => s.creatorId === c.id && s.createdAt.startsWith(today)).size().value();
+  const used = +((await db.query(
+    "SELECT count(*) FROM creator_scripts WHERE creator_id = $1 AND created_at >= date_trunc('day', now())", [c.id]
+  )).rows[0].count);
   const limit = (PLANS[c.plan] || PLANS.free).scriptsPerDay; // null = illimité
   if (limit != null && used >= limit) return res.status(429).json({ error: `Limite de ton palier atteinte (${limit} script${limit > 1 ? 's' : ''} par jour). Reviens demain ou passe au palier supérieur.` });
   const dur = [15, 30, 45, 60].includes(+b.dur) ? +b.dur : 30;
   const s = generateScript({ niche: String(b.niche || '').slice(0, 60), topic: String(b.topic || '').slice(0, 120).trim(), hook: b.hook, dur, cta: b.cta });
-  db.get('creator_scripts').push({ id: db.nextId('creator_scripts'), creatorId: c.id, niche: b.niche || '', topic: b.topic || '', hookType: b.hook, durationSec: dur, ctaType: b.cta, text: s.text, createdAt: now() }).write();
+  await db.query(
+    'INSERT INTO creator_scripts (creator_id, niche, topic, hook_type, duration_sec, cta_type, text) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [c.id, b.niche || '', b.topic || '', b.hook || null, dur, b.cta || null, s.text]
+  );
   res.json({ script: s });
-});
-router.get('/scripts', requireCreator, (req, res) =>
-  res.json({ scripts: db.get('creator_scripts').filter({ creatorId: req.creator.id }).takeRight(20).reverse().value() }));
+}));
+router.get('/scripts', requireCreator, ah(async (req, res) => {
+  const { rows } = await db.query(
+    'SELECT * FROM creator_scripts WHERE creator_id = $1 ORDER BY created_at DESC LIMIT 20', [req.creator.id]
+  );
+  res.json({ scripts: rows });
+}));
 
 /* ---------------- Neuro-Score (formule ouverte, données déclaratives) ---------------- */
 function computeScore(d) {
@@ -127,56 +141,65 @@ function computeScore(d) {
   const weakest = parts.slice().sort((a, b) => a.ratio * a.weight - b.ratio * b.weight)[0].label.split(' (')[0];
   return { total, parts, level, weakest };
 }
-router.post('/score', requireCreator, (req, res) => {
+router.post('/score', requireCreator, ah(async (req, res) => {
   const n = k => Math.max(0, Math.min(1e9, Number((req.body || {})[k]) || 0));
   const inputs = { fol: n('fol'), views: n('views'), likes: n('likes'), comm: n('comm'), shares: n('shares'), ret: Math.min(100, n('ret')), freq: Math.min(50, n('freq')) };
   const r = computeScore(inputs);
-  db.get('creator_scores').push({ id: db.nextId('creator_scores'), creatorId: req.creator.id, inputs, total: r.total, parts: r.parts, verified: false, createdAt: now() }).write();
+  await db.query(
+    'INSERT INTO creator_scores (creator_id, inputs, total, parts, verified) VALUES ($1,$2,$3,$4,false)',
+    [req.creator.id, JSON.stringify(inputs), r.total, JSON.stringify(r.parts)]
+  );
   res.json({ ...r, inputs, verified: false });
-});
-router.get('/score', requireCreator, (req, res) => {
-  const last = db.get('creator_scores').filter({ creatorId: req.creator.id }).last().value();
+}));
+router.get('/score', requireCreator, ah(async (req, res) => {
+  const last = (await db.query(
+    'SELECT * FROM creator_scores WHERE creator_id = $1 ORDER BY created_at DESC LIMIT 1', [req.creator.id]
+  )).rows[0];
   res.json(last ? { ...computeScore(last.inputs), inputs: last.inputs, verified: last.verified } : {});
-});
+}));
 
 /* ---------------- Assets, tendances ---------------- */
-router.get('/assets', requireCreator, (req, res) => {
+router.get('/assets', requireCreator, ah(async (req, res) => {
   const rank = RANK[req.creator.plan] || 0;
-  res.json({ assets: db.get('assets').value().map(a => {
-    const locked = (RANK[a.planRequired] || 0) > rank;
-    return { id: a.id, category: a.category, name: a.name, tag: a.tag, planRequired: a.planRequired, locked, licenseVerified: a.licenseVerified,
-      settings: locked ? null : a.settings, fileUrl: locked ? null : a.fileUrl };
+  const { rows } = await db.query('SELECT * FROM assets');
+  res.json({ assets: rows.map(a => {
+    const locked = (RANK[a.plan_required] || 0) > rank;
+    return { id: a.id, category: a.category, name: a.name, tag: a.tag, planRequired: a.plan_required, locked, licenseVerified: a.license_verified,
+      settings: locked ? null : a.settings, fileUrl: locked ? null : a.file_url };
   }) });
-});
-router.get('/trends', requireCreator, (req, res) => {
-  const r = db.get('trend_reports').filter({ published: true }).last().value() || db.get('trend_reports').last().value();
+}));
+router.get('/trends', requireCreator, ah(async (req, res) => {
+  const published = (await db.query('SELECT * FROM trend_reports WHERE published = true ORDER BY created_at DESC LIMIT 1')).rows[0];
+  const r = published || (await db.query('SELECT * FROM trend_reports ORDER BY created_at DESC LIMIT 1')).rows[0];
   res.json({ report: r || null });
-});
+}));
 
 /* ---------------- Missions à fonds bloqués (vue créateur) ---------------- */
-router.get('/escrow', requireCreator, (req, res) =>
-  res.json({ missions: db.get('escrow_missions').filter({ creatorId: req.creator.id }).reverse().value().map(m => ({ id: m.id, title: m.title, amount: m.amount, currency: m.currency, status: m.status, deliverableUrl: m.deliverableUrl })) }));
+router.get('/escrow', requireCreator, ah(async (req, res) => {
+  const { rows } = await db.query('SELECT * FROM escrow_missions WHERE creator_id = $1 ORDER BY created_at DESC', [req.creator.id]);
+  res.json({ missions: rows.map(m => ({ id: m.id, title: m.title, amount: Number(m.amount), currency: m.currency, status: m.status, deliverableUrl: m.deliverable_url })) });
+}));
 
-router.post('/escrow/:id/deliver', requireCreator, (req, res) => {
-  const m = db.get('escrow_missions').find({ id: +req.params.id, creatorId: req.creator.id }).value();
+router.post('/escrow/:id/deliver', requireCreator, ah(async (req, res) => {
+  const m = (await db.query('SELECT * FROM escrow_missions WHERE id = $1 AND creator_id = $2', [+req.params.id, req.creator.id])).rows[0];
   if (!m) return res.status(404).json({ error: 'Mission introuvable' });
   if (m.status !== 'funded') return res.status(409).json({ error: 'Les fonds doivent être bloqués avant la livraison' });
   const url = String((req.body || {}).url || '').trim();
   if (!/^https?:\/\/\S+$/.test(url)) return res.status(400).json({ error: 'Lien de livraison invalide (https://…)' });
-  db.get('escrow_missions').find({ id: m.id }).assign({ status: 'delivered', deliverableUrl: url, deliveredAt: now() }).write();
-  db.get('escrow_events').push({ id: db.nextId('escrow_events'), escrowId: m.id, type: 'delivered', actorRole: 'creator', note: url, at: now() }).write();
+  await db.query("UPDATE escrow_missions SET status = 'delivered', deliverable_url = $2, delivered_at = now() WHERE id = $1", [m.id, url]);
+  await db.query("INSERT INTO escrow_events (escrow_id, type, actor_role, note) VALUES ($1,'delivered','creator',$2)", [m.id, url]);
   res.json({ ok: true });
-});
+}));
 
 /* ---------------- Abonnements : demande seulement, activation après vrai paiement ---------------- */
-router.post('/plan/request', requireCreator, (req, res) => {
+router.post('/plan/request', requireCreator, ah(async (req, res) => {
   const plan = String((req.body || {}).plan || '');
   if (!PLAN_KEYS.includes(plan) || plan === 'free') return res.status(400).json({ error: 'Palier invalide' });
-  db.get('subscriptions').push({ id: db.nextId('subscriptions'), creatorId: req.creator.id, plan, status: 'pending_payment', startedAt: now(), providerRef: null }).write();
+  await db.query("INSERT INTO subscriptions (creator_id, plan, status, provider_ref) VALUES ($1,$2,'pending_payment',NULL)", [req.creator.id, plan]);
   // TODO-MANUEL (paiement auto) : pour activer le palier sans intervention, ajoute une route webhook
   // (ex. Stripe : checkout.session.completed) qui appelle la même logique que
   // POST /api/admin-hub/creators/:id/plan. Sans webhook, tu confirmes à la main depuis l'admin.
   res.json({ ok: true, message: 'Demande enregistrée. Ton palier sera activé dès réception et confirmation du paiement.' });
-});
+}));
 
 module.exports = router;

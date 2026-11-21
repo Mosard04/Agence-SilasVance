@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('../db');
+const ah = require('../lib/asyncRoute');
 
 const router = express.Router();
 
@@ -46,37 +47,43 @@ async function fetchFromAirtable() {
   };
 }
 
-function readLocal() {
-  const row = db.get('stats').find({ id: 1 }).value() || { hoursDestroyed: 0, revenueGenerated: 0, errorsAvoided: 0 };
-  return { ...row, source: 'local' };
+async function readLocal() {
+  const row = (await db.query('SELECT * FROM stats WHERE id = 1')).rows[0] || { hours_destroyed: 0, revenue_generated: 0, errors_avoided: 0 };
+  return {
+    hoursDestroyed: Number(row.hours_destroyed) || 0,
+    revenueGenerated: Number(row.revenue_generated) || 0,
+    errorsAvoided: Number(row.errors_avoided) || 0,
+    month: row.month,
+    source: 'local',
+  };
 }
 
-router.get('/counters', async (req, res) => {
+router.get('/counters', ah(async (req, res) => {
   try {
     const airtable = await fetchFromAirtable();
     if (airtable) return res.json(airtable);
   } catch (err) {
     // Airtable unreachable/misconfigured — fall through to local data rather than error out.
   }
-  res.json(readLocal());
-});
+  res.json(await readLocal());
+}));
 
 // Manual update — used until Airtable is connected, or as a simple internal override.
 // Protected by a shared secret (set STATS_ADMIN_SECRET as an env var) rather than
 // full user auth, since this is an internal-only tool, not client-facing.
-router.post('/counters', (req, res) => {
+router.post('/counters', ah(async (req, res) => {
   const secret = req.headers['x-admin-secret'];
   if (!process.env.STATS_ADMIN_SECRET || secret !== process.env.STATS_ADMIN_SECRET) {
     return res.status(401).json({ error: 'unauthorized' });
   }
   const { hoursDestroyed, revenueGenerated, errorsAvoided } = req.body || {};
-  db.get('stats').find({ id: 1 }).assign({
-    hoursDestroyed: Number(hoursDestroyed) || 0,
-    revenueGenerated: Number(revenueGenerated) || 0,
-    errorsAvoided: Number(errorsAvoided) || 0,
-    month: new Date().toISOString().slice(0, 7),
-  }).write();
+  await db.query(
+    `INSERT INTO stats (id, hours_destroyed, revenue_generated, errors_avoided, month) VALUES (1,$1,$2,$3,$4)
+     ON CONFLICT (id) DO UPDATE SET hours_destroyed = EXCLUDED.hours_destroyed,
+       revenue_generated = EXCLUDED.revenue_generated, errors_avoided = EXCLUDED.errors_avoided, month = EXCLUDED.month`,
+    [Number(hoursDestroyed) || 0, Number(revenueGenerated) || 0, Number(errorsAvoided) || 0, new Date().toISOString().slice(0, 7)]
+  );
   res.json({ ok: true });
-});
+}));
 
 module.exports = router;
