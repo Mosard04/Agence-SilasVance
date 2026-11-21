@@ -21,6 +21,7 @@ const videosRoutes = require('./routes/videos');
 const creatorApplicationsRoutes = require('./routes/creatorApplications');
 const creatorMissionsRoutes = require('./routes/creatorMissions');
 const creatorsPublicRoutes = require('./routes/creatorsPublic');
+const neuroCloserRoutes = require('./routes/neuroCloser');
 const vipEscalationMiddleware = require('./middleware/vipEscalation');
 const { loginLimiter, formLimiter, generalLimiter } = require('./middleware/rateLimiters');
 const sec = require('./middleware/security');
@@ -66,6 +67,7 @@ app.use('/api/admin-auth/login', loginLimiter);
 app.use('/api/leads', formLimiter, vipEscalationMiddleware);
 app.use('/api/audit', formLimiter, vipEscalationMiddleware);
 app.use('/api/creator-applications', formLimiter);
+app.use('/api/neuro-closer/start', formLimiter);
 app.use('/api/hub/signup', formLimiter);
 app.use('/api/hub/login', loginLimiter);
 app.use('/api/hub', hubRoutes);
@@ -84,6 +86,7 @@ app.use('/api/videos', videosRoutes);
 app.use('/api/creator-applications', creatorApplicationsRoutes);
 app.use('/api/my-missions', creatorMissionsRoutes);
 app.use('/api/creators', creatorsPublicRoutes);
+app.use('/api/neuro-closer', neuroCloserRoutes);
 
 
 // ---- Pilot Diagnostic PDF Generator (Limanet / Artibonite) ----

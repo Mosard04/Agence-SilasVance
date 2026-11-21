@@ -265,6 +265,21 @@ router.get('/videos/:id/file', ah(async (req, res) => {
   });
 }));
 
+// ---- Agent Neuro-Closer : conversations de qualification ----
+router.get('/neuro-closer', ah(async (req, res) => {
+  const { rows } = await db.query('SELECT * FROM neuro_closer_sessions ORDER BY updated_at DESC LIMIT 200');
+  res.json(rows);
+}));
+
+router.get('/neuro-closer/:id', ah(async (req, res) => {
+  const sid = idOf(req.params.id);
+  if (!sid) return res.status(400).json({ error: 'invalid_id' });
+  const session = (await db.query('SELECT * FROM neuro_closer_sessions WHERE id = $1', [sid])).rows[0];
+  if (!session) return res.status(404).json({ error: 'not_found' });
+  const messages = (await db.query('SELECT role, content, created_at FROM neuro_closer_messages WHERE session_id = $1 ORDER BY id', [sid])).rows;
+  res.json({ session, messages });
+}));
+
 // ---- Creator/Influencer applications (Hub) ----
 router.get('/creator-applications', ah(async (req, res) => {
   res.json((await db.query('SELECT * FROM creator_applications ORDER BY created_at DESC')).rows);
