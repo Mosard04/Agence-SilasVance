@@ -6,16 +6,6 @@ const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
 
-const SignupSchema = z.object({
-  email: z.string().max(1000).optional().default(''),
-  name: z.string().max(1000).optional().default(''),
-  password: z.string().max(1000).optional().default(''),
-  handle: z.string().max(1000).optional().default(''),
-  niche: z.string().max(1000).optional().default(''),
-  platforms: z.array(z.string().max(100)).max(6).optional().default([]),
-  country: z.string().max(10).optional().default(''),
-  marketingConsent: z.boolean().optional().default(false),
-});
 const LoginSchema = z.object({
   email: z.string().max(1000).optional().default(''),
   password: z.string().max(1000).optional().default(''),
@@ -47,29 +37,11 @@ async function requireCreator(req, res, next) {
 router.get('/plans', (req, res) => res.json({ plans: publicPlans(), currency: 'USD' }));
 
 /* ---------------- Auth ---------------- */
-router.post('/signup', ah(async (req, res) => {
-  const parsed = SignupSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'E-mail invalide' });
-  const b = parsed.data;
-  const email = String(b.email || '').trim().toLowerCase();
-  const name = String(b.name || '').trim().slice(0, 80);
-  const pw = String(b.password || '');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'E-mail invalide' });
-  if (!name) return res.status(400).json({ error: 'Nom requis' });
-  if (pw.length < 8) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum' });
-  if ((await db.query('SELECT id FROM creators WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'Un compte existe déjà avec cet e-mail' });
-
-  const platforms = Array.isArray(b.platforms) ? b.platforms.slice(0, 6).map(String) : [];
-  const { rows } = await db.query(
-    `INSERT INTO creators (email, password_hash, password_algo, name, handle, niche, platforms, country, plan, marketing_consent)
-     VALUES ($1,$2,'argon2',$3,$4,$5,$6,$7,'free',$8) RETURNING *`,
-    [email, await password.hash(pw), name, String(b.handle || '').trim().slice(0, 40), String(b.niche || '').trim().slice(0, 60),
-     platforms, String(b.country || '').slice(0, 2).toUpperCase(), b.marketingConsent === true] // jamais coché par défaut
-  );
-  const c = rows[0];
-  res.cookie(COOKIE, jwt.sign({ cid: c.id, role: 'creator' }, SECRET, { expiresIn: '7d' }), cookieOpts());
-  res.status(201).json({ creator: clean(c) });
-}));
+// L'inscription libre est fermée : le réseau Créateurs n'accepte plus que des profils
+// validés via l'entretien du Gatekeeper IA (voir routes/creatorGatekeeper.js).
+router.post('/signup', (req, res) => {
+  res.status(410).json({ error: 'signup_closed', message: "L'inscription libre est fermée. Postule via l'entretien de sélection sur /createurs.html." });
+});
 
 router.post('/login', ah(async (req, res) => {
   const parsed = LoginSchema.safeParse(req.body);

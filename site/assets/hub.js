@@ -17,22 +17,18 @@ $('#out').addEventListener('click', async () => { await api('/logout', {}); me =
 const field = (id, label, extra = '') => `<div><label for="${id}">${label}</label><input id="${id}" ${extra}></div>`;
 const fail = (el, e) => { $(el).innerHTML = `<p class="err">${esc(e.message)}</p>`; };
 
-/* Auth */
-function rAuth(mode = 'signup') {
-  const su = mode === 'signup';
-  V(`<div class="card" style="max-width:480px"><h2>${su ? 'Crée ton accès gratuit' : 'Connexion'}</h2>
-  <p class="mut">${su ? 'Accès immédiat, sans carte bancaire.' : 'Content de te revoir.'}</p>
-  ${su ? field('a_name', 'Ton nom') + field('a_handle', 'Ton pseudo (ex : @toi)') + field('a_niche', 'Ta niche') : ''}
-  ${field('a_email', 'E-mail', 'type="email" autocomplete="email"')}${field('a_pw', 'Mot de passe (8 caractères minimum)', 'type="password" autocomplete="' + (su ? 'new' : 'current') + '-password"')}
-  ${su ? '<label style="display:flex;gap:8px;align-items:flex-start"><input id="a_cons" type="checkbox" style="width:auto;margin-top:5px"><span>J’accepte de recevoir des conseils et des opportunités de missions par e-mail (facultatif, tu peux te désinscrire à tout moment).</span></label>' : ''}
-  <button class="p" id="a_go">${su ? 'Créer mon compte' : 'Me connecter'}</button><div id="a_err"></div>
-  <p class="mut"><button class="s" id="a_sw">${su ? 'J’ai déjà un compte' : 'Créer un compte'}</button></p></div>`);
-  $('#a_sw').onclick = () => rAuth(su ? 'login' : 'signup');
+/* Auth — inscription libre fermée : accès uniquement pour les créateurs déjà validés
+   via l'entretien de sélection du Gatekeeper IA (voir /createurs.html). */
+function rAuth() {
+  V(`<div class="card" style="max-width:480px"><h2>Connexion</h2>
+  <p class="mut">Content de te revoir.</p>
+  ${field('a_email', 'E-mail', 'type="email" autocomplete="email"')}${field('a_pw', 'Mot de passe', 'type="password" autocomplete="current-password"')}
+  <button class="p" id="a_go">Me connecter</button><div id="a_err"></div>
+  <p class="mut">Cet espace est réservé aux comptes déjà provisionnés par Zile Group.</p></div>`);
   $('#a_go').onclick = async () => {
     try {
       const b = { email: $('#a_email').value, password: $('#a_pw').value };
-      if (su) Object.assign(b, { name: $('#a_name').value, handle: $('#a_handle').value, niche: $('#a_niche').value, marketingConsent: $('#a_cons').checked });
-      me = (await api(su ? '/signup' : '/login', b)).creator; cur = 'gen'; nav(); R.gen();
+      me = (await api('/login', b)).creator; cur = 'gen'; nav(); R.gen();
     } catch (e) { fail('#a_err', e); }
   };
 }

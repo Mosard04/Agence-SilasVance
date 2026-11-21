@@ -83,6 +83,44 @@ async function initPartnerDashboard() {
     });
   });
 
+  const pwForm = document.getElementById("pw-form");
+  if (pwForm) {
+    pwForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("pw-msg");
+      const btn = document.getElementById("pw-submit");
+      btn.disabled = true;
+      msg.style.display = "none";
+      try {
+        const res = await fetch(`${API}/partner-auth/password`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            current: document.getElementById("pw-current").value,
+            next: document.getElementById("pw-next").value,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        msg.style.display = "block";
+        if (res.ok) {
+          msg.style.color = "var(--ok)";
+          msg.textContent = "Mot de passe changé avec succès.";
+          pwForm.reset();
+        } else {
+          msg.style.color = "var(--danger, #ff6161)";
+          msg.textContent = data.message || "Mot de passe actuel incorrect ou nouveau mot de passe trop faible.";
+        }
+      } catch (err) {
+        msg.style.display = "block";
+        msg.style.color = "var(--danger, #ff6161)";
+        msg.textContent = "Erreur réseau — réessaie.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   const videoForm = document.getElementById("video-form");
   if (videoForm) {
     videoForm.addEventListener("submit", async (e) => {

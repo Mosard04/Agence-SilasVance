@@ -3,6 +3,7 @@ const path = require('path');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
+const { approveCreatorApplication } = require('../lib/creatorApproval');
 const { requireAdminAuth } = require('../middleware/adminAuth');
 const { videoPath } = require('./videos');
 const sec = require('../middleware/security');
@@ -285,6 +286,24 @@ router.get('/creator-applications', ah(async (req, res) => {
   res.json((await db.query('SELECT * FROM creator_applications ORDER BY created_at DESC')).rows);
 }));
 
+// ---- Gatekeeper IA : entretiens de candidature (Créateurs Élite) ----
+router.get('/creator-gatekeeper', ah(async (req, res) => {
+  const { rows } = await db.query('SELECT * FROM creator_gatekeeper_sessions ORDER BY updated_at DESC LIMIT 200');
+  res.json(rows);
+}));
+
+router.get('/creator-gatekeeper/:id', ah(async (req, res) => {
+  const sid = idOf(req.params.id);
+  if (!sid) return res.status(400).json({ error: 'invalid_id' });
+  const session = (await db.query('SELECT * FROM creator_gatekeeper_sessions WHERE id = $1', [sid])).rows[0];
+  if (!session) return res.status(404).json({ error: 'not_found' });
+  const messages = (await db.query('SELECT role, content, created_at FROM creator_gatekeeper_messages WHERE session_id = $1 ORDER BY id', [sid])).rows;
+  const application = session.application_id
+    ? (await db.query('SELECT * FROM creator_applications WHERE id = $1', [session.application_id])).rows[0]
+    : null;
+  res.json({ session, messages, application });
+}));
+
 router.post('/creator-applications/:id/approve', ah(async (req, res) => {
   const app = (await db.query('SELECT * FROM creator_applications WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!app) return res.status(404).json({ error: 'not_found' });
@@ -299,37 +318,15 @@ router.post('/creator-applications/:id/approve', ah(async (req, res) => {
   const depositAmount = b.depositAmount == null || b.depositAmount === '' ? 500 : money(b.depositAmount, 100000);
   if (commissionRate === null) return res.status(400).json({ error: 'invalid_rate', message: 'Le taux de commission doit être entre 0 et 100.' });
   if (depositAmount === null) return res.status(400).json({ error: 'invalid_amount' });
-  if ((await db.query('SELECT id FROM partners WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
 
-  const passwordHash = await password.hash(b.password);
-  const result = await db.run(async client => {
-    const { rows } = await client.query(
-      `INSERT INTO partners (email, password_hash, password_algo, name, role, department, commission_rate, active, token_version,
-                              type, niche, instagram, tiktok, followers, points, tier, verified, public_opt_in, deposit_amount, deposit_status)
-       VALUES ($1,$2,'argon2',$3,'Créateur / Influenceur','',$4,true,0,
-               'creator',$5,$6,$7,$8,0,'Créateur Validé',true,$9,$10,'en_attente') RETURNING id`,
-      [email, passwordHash, `${str(app.first_name, 60)} ${str(app.last_name, 60)}`.trim(), commissionRate,
-       app.niche, app.instagram, app.tiktok, app.followers, app.public_opt_in === true, depositAmount]
-    );
-    const id = rows[0].id;
-    await client.query("UPDATE creator_applications SET status = 'approuve' WHERE id = $1", [app.id]);
-
-    // Bonus de parrainage : +15 points au créateur qui a recommandé ce nouveau membre,
-    // uniquement si le parrain existe déjà et est bien un créateur actif.
-    // "referred_by" vient d'un formulaire PUBLIC : on refuse l'auto-parrainage.
-    let referralBonus = null;
-    const referredBy = mail(app.referred_by);
-    if (referredBy && referredBy !== email) {
-      const referrer = (await client.query("SELECT * FROM partners WHERE email = $1 AND type = 'creator'", [referredBy])).rows[0];
-      if (referrer && referrer.active) {
-        const newPoints = (referrer.points || 0) + 15;
-        const tier = newPoints >= TIER_THRESHOLD ? 'Créateur Élite' : 'Créateur Validé';
-        await client.query('UPDATE partners SET points = $2, tier = $3 WHERE id = $1', [referrer.id, newPoints, tier]);
-        referralBonus = { referrerId: referrer.id, referrerName: referrer.name, newPoints };
-      }
-    }
-    return { id, referralBonus };
-  });
+  let result;
+  try {
+    result = await approveCreatorApplication(app, { passwordPlain: b.password, commissionRate, depositAmount });
+  } catch (e) {
+    if (e.code === 'email_taken') return res.status(409).json({ error: 'email_taken' });
+    throw e;
+  }
+  result.id = result.partnerId; // compat avec le reste de cette route (audit, reponse)
 
   audit(req, 'creator_approved', { applicationId: app.id, partnerId: result.id, commissionRate, depositAmount });
   res.status(201).json({ ok: true, partnerId: result.id, referralBonus: result.referralBonus });

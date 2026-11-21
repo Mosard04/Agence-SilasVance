@@ -16,6 +16,7 @@
       <div class="nav-item active" data-view="commissions"><span class="ico">💰</span><span>Mes commissions</span></div>
       <div class="nav-item" data-view="missions" id="nav-missions" style="display:none;"><span class="ico">📋</span><span>Mes missions</span></div>
       <div class="nav-item" data-view="videos"><span class="ico">🎬</span><span>Vidéos</span></div>
+      <div class="nav-item" data-view="security"><span class="ico">🔒</span><span>Sécurité</span></div>
     </nav>
     <div class="sidebar-footer">
       <div class="account-chip">
@@ -93,6 +94,18 @@
         </table>
       </div>
       <div class="empty" id="video-empty" style="display:none;">Aucune vidéo envoyée pour l'instant.</div>
+    </section>
+
+    <section class="view" id="view-security">
+      <div class="topbar"><h1>Sécurité</h1></div>
+      <div class="card" style="max-width:420px;">
+        <form id="pw-form">
+          <div class="field" style="margin-bottom:14px;"><label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px;">Mot de passe actuel</label><input type="password" id="pw-current" required autocomplete="current-password" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text);"></div>
+          <div class="field" style="margin-bottom:16px;"><label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px;">Nouveau mot de passe (8 caractères minimum)</label><input type="password" id="pw-next" required autocomplete="new-password" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text);"></div>
+          <button type="submit" class="btn" id="pw-submit" style="width:auto; padding:11px 22px;">Changer le mot de passe</button>
+          <p class="form-msg" id="pw-msg" style="font-size:13px; margin-top:10px; display:none;"></p>
+        </form>
+      </div>
     </section>
   </main>
 </div>
