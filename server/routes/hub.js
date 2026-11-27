@@ -5,6 +5,8 @@ const { z } = require('zod');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
+const sec = require('../middleware/security');
+const { checkFingerprint, computeFingerprint } = require('../middleware/fingerprint');
 
 const LoginSchema = z.object({
   email: z.string().max(1000).optional().default(''),
@@ -28,6 +30,8 @@ async function requireCreator(req, res, next) {
     if (p.role !== 'creator') throw new Error('role');
     const { rows } = await db.query('SELECT * FROM creators WHERE id = $1', [p.cid]);
     if (!rows[0]) throw new Error('unknown');
+    const fp = await checkFingerprint({ db, sec, table: 'creators', id: rows[0].id, storedFingerprint: rows[0].session_fingerprint, req, event: 'creator' });
+    if (!fp.ok) throw new Error('fingerprint');
     req.creator = rows[0];
     next();
   } catch (e) { res.status(401).json({ error: 'Non connecté' }); }
@@ -62,7 +66,10 @@ router.post('/login', ah(async (req, res) => {
   if (c.password_algo !== 'argon2') {
     await db.query('UPDATE creators SET password_hash = $2, password_algo = $3 WHERE id = $1', [c.id, await password.hash(pw), 'argon2']);
   }
-  await db.query('UPDATE creators SET failed_attempts = 0, lock_until = NULL WHERE id = $1', [c.id]);
+  // La connexion réussie "réétablit la confiance" : l'empreinte de session est
+  // (re)posée ici, même si l'appareil a changé — sinon un changement légitime
+  // d'appareil serait bloqué par le zero-trust dès la requête suivante.
+  await db.query('UPDATE creators SET failed_attempts = 0, lock_until = NULL, session_fingerprint = $2 WHERE id = $1', [c.id, computeFingerprint(req)]);
   res.cookie(COOKIE, jwt.sign({ cid: c.id, role: 'creator' }, SECRET, { expiresIn: '7d' }), cookieOpts());
   res.json({ creator: clean(c) });
 }));

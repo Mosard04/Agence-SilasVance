@@ -4,7 +4,13 @@ if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL manquant dans server/.env — voir migrations/001_init.sql.');
 }
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// En mode cluster, chaque worker a son propre Pool — on limite donc le nombre de
+// connexions par worker pour ne pas épuiser max_connections de Postgres quand
+// plusieurs workers tournent en même temps (voir cluster.js).
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: process.env.PGPOOL_MAX ? +process.env.PGPOOL_MAX : 5,
+});
 
 pool.on('error', err => console.error('Erreur inattendue sur une connexion PostgreSQL inactive :', err.message));
 

@@ -7,6 +7,7 @@ const ah = require('../lib/asyncRoute');
 const { requireAdminAuth, SECRET } = require('../middleware/adminAuth');
 const sec = require('../middleware/security');
 const totp = require('../middleware/totp');
+const { computeFingerprint } = require('../middleware/fingerprint');
 
 const router = express.Router();
 const LoginSchema = z.object({
@@ -100,7 +101,10 @@ router.post('/login', ah(async (req, res) => {
     await db.query('UPDATE admins SET password_hash = $2, password_algo = $3 WHERE id = $1', [admin.id, newHash, 'argon2']);
   }
 
-  await db.query('UPDATE admins SET failed_attempts = 0, lock_until = NULL WHERE id = $1', [admin.id]);
+  // La connexion réussie "réétablit la confiance" : l'empreinte de session est
+  // (re)posée ici, même si l'appareil a changé — sinon un changement légitime
+  // d'appareil serait bloqué par le zero-trust dès la requête suivante.
+  await db.query('UPDATE admins SET failed_attempts = 0, lock_until = NULL, session_fingerprint = $2 WHERE id = $1', [admin.id, computeFingerprint(req)]);
   issue(res, admin);
   sec.log('admin_login_ok', req, { id: admin.id, mfa: !!admin.totp_enabled });
   res.json({ ok: true, name: admin.name });
@@ -118,7 +122,7 @@ router.post('/logout', ah(async (req, res) => {
 router.get('/me', requireAdminAuth, ah(async (req, res) => {
   const admin = await getAdmin(req.admin.aid);
   if (!admin) return res.status(401).json({ error: 'unauthenticated' });
-  res.json({ name: admin.name, email: admin.email, totpEnabled: !!admin.totp_enabled, recoveryLeft: (admin.recovery_hashes || []).length });
+  res.json({ name: admin.name, email: admin.email, role: admin.role, totpEnabled: !!admin.totp_enabled, recoveryLeft: (admin.recovery_hashes || []).length });
 }));
 
 // Changer le mot de passe (même route et mêmes champs qu'avant : le tableau de bord continue de fonctionner).

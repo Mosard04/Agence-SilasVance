@@ -54,27 +54,17 @@ function otpauth(email, secret) {
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('Zile Group')}&digits=${DIGITS}&period=${STEP_SECONDS}`;
 }
 
-function deriveKey(material) {
-  return crypto.createHash('sha256').update(String(material)).digest();
-}
-
-// Le secret TOTP n'est jamais stocké en clair en base — chiffré avec JWT_SECRET (AES-256-GCM).
+// Le secret TOTP n'est jamais stocké en clair en base — chiffré avec AES-256-GCM
+// via le coffre-fort (server/lib/vault.js). Si VAULT_KEYS est configuré, le secret
+// est chiffré sous une clé versionnée et rotatable. Sinon, repli automatique sur
+// l'ancien comportement (clé dérivée de "material", généralement JWT_SECRET) —
+// aucune rupture pour les comptes qui ont activé la 2FA avant le coffre-fort.
+const vault = require('../lib/vault');
 function encrypt(secret, material) {
-  const key = deriveKey(material);
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const enc = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, enc]).toString('base64');
+  return vault.encrypt(secret, { legacyMaterial: material });
 }
-
 function decrypt(encStr, material) {
-  const key = deriveKey(material);
-  const data = Buffer.from(encStr, 'base64');
-  const iv = data.slice(0, 12), tag = data.slice(12, 28), enc = data.slice(28);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  return vault.decrypt(encStr, { legacyMaterial: material });
 }
 
 function sha(code) {

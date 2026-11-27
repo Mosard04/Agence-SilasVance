@@ -50,6 +50,9 @@ fr:{
   "bot.flow.3.t":"Confirmation & enregistrement","bot.flow.3.d":"Récapitulatif envoyé au client, fiche créée automatiquement dans le CRM.",
   "bot.flow.4.t":"Escalade humaine si besoin","bot.flow.4.d":"Bascule automatique vers votre équipe pour toute demande hors-cadre.",
   "inv.title":"Facturation","inv.col.id":"Facture","inv.col.amount":"Montant","inv.col.status":"Statut","inv.col.due":"Échéance","inv.col.action":"Action","inv.download":"Télécharger PDF",
+  "inv.ledger.title":"Grand livre transparent","inv.ledger.desc":"Sur tout ce qui a été ventilé, voici ce qui est allé directement dans vos campagnes publicitaires (budget pub) et ce qui correspond à la gestion Zile Group (honoraires).",
+  "inv.ledger.adBudget":"Budget publicitaire (cumul)","inv.ledger.agencyFee":"Honoraires agence (cumul)","inv.ledger.realSpend":"Dépense réelle vérifiée (Meta Ads, 90 derniers jours)",
+  "inv.col.breakdown":"Ventilation","inv.breakdown.ad":"Pub","inv.breakdown.fee":"Honoraires","inv.breakdown.none":"—",
   "status.paid":"Payée","status.pending":"En attente","status.late":"En retard","status.done":"Fait","status.review":"En révision","status.todo":"À faire",
   "status.in_progress":"En cours","status.delivered":"Livré",
   "sup.title":"Support","sup.whatsapp":"Discuter sur WhatsApp","sup.email":"Envoyer un e-mail","sup.whatsapp.d":"Réponse sous 2 minutes en heures ouvrées.","sup.email.d":"Réponse sous 24h.",
@@ -71,6 +74,9 @@ en:{
   "bot.flow.3.t":"Confirmation & logging","bot.flow.3.d":"Summary sent to the customer, record automatically created in the CRM.",
   "bot.flow.4.t":"Human hand-off if needed","bot.flow.4.d":"Automatic hand-off to your team for anything outside the standard flow.",
   "inv.title":"Billing","inv.col.id":"Invoice","inv.col.amount":"Amount","inv.col.status":"Status","inv.col.due":"Due date","inv.col.action":"Action","inv.download":"Download PDF",
+  "inv.ledger.title":"Transparent ledger","inv.ledger.desc":"Across everything that has been broken down, here is what went straight into your ad campaigns (ad budget) and what is Zile Group's management fee (agency fee).",
+  "inv.ledger.adBudget":"Ad budget (total)","inv.ledger.agencyFee":"Agency fee (total)","inv.ledger.realSpend":"Verified real spend (Meta Ads, last 90 days)",
+  "inv.col.breakdown":"Breakdown","inv.breakdown.ad":"Ads","inv.breakdown.fee":"Fee","inv.breakdown.none":"—",
   "status.paid":"Paid","status.pending":"Pending","status.late":"Overdue","status.done":"Done","status.review":"In review","status.todo":"To do",
   "status.in_progress":"In progress","status.delivered":"Delivered",
   "sup.title":"Support","sup.whatsapp":"Chat on WhatsApp","sup.email":"Send an email","sup.whatsapp.d":"Reply within 2 minutes during business hours.","sup.email.d":"Reply within 24h.",
@@ -92,6 +98,9 @@ es:{
   "bot.flow.3.t":"Confirmación y registro","bot.flow.3.d":"Resumen enviado al cliente, ficha creada automáticamente en el CRM.",
   "bot.flow.4.t":"Transferencia a humano si es necesario","bot.flow.4.d":"Transferencia automática a tu equipo para cualquier solicitud fuera del flujo estándar.",
   "inv.title":"Facturación","inv.col.id":"Factura","inv.col.amount":"Monto","inv.col.status":"Estado","inv.col.due":"Vencimiento","inv.col.action":"Acción","inv.download":"Descargar PDF",
+  "inv.ledger.title":"Libro mayor transparente","inv.ledger.desc":"De todo lo desglosado, esto es lo que fue directamente a tus campañas publicitarias (presupuesto publicitario) y lo que corresponde a la gestión de Zile Group (honorarios).",
+  "inv.ledger.adBudget":"Presupuesto publicitario (total)","inv.ledger.agencyFee":"Honorarios de agencia (total)","inv.ledger.realSpend":"Gasto real verificado (Meta Ads, últimos 90 días)",
+  "inv.col.breakdown":"Desglose","inv.breakdown.ad":"Pub","inv.breakdown.fee":"Honorarios","inv.breakdown.none":"—",
   "status.paid":"Pagada","status.pending":"Pendiente","status.late":"Atrasada","status.done":"Hecho","status.review":"En revisión","status.todo":"Por hacer",
   "status.in_progress":"En curso","status.delivered":"Entregado",
   "sup.title":"Soporte","sup.whatsapp":"Chatear por WhatsApp","sup.email":"Enviar un correo","sup.whatsapp.d":"Respuesta en 2 minutos en horario laboral.","sup.email.d":"Respuesta en 24h.",
@@ -288,18 +297,32 @@ function renderChatbot(){
 
 function renderInvoices(){
   const el = document.getElementById("view-invoices");
+  const ledger = DATA.ledger || { totalAdBudget: 0, totalAgencyFee: 0, realAdSpend90d: null };
+  const hasLedgerData = ledger.totalAdBudget > 0 || ledger.totalAgencyFee > 0;
   el.innerHTML = `
     <div class="topbar"><h1>${t("inv.title")}</h1></div>
+    ${hasLedgerData ? `
+      <div class="card">
+        <h3 style="margin-bottom:6px;">${t("inv.ledger.title")}</h3>
+        <p class="meta" style="margin-bottom:14px;">${t("inv.ledger.desc")}</p>
+        <div class="kpi-row">
+          <div class="kpi mkt"><div class="label">${t("inv.ledger.adBudget")}</div><div class="value">$${ledger.totalAdBudget.toFixed(2)}</div></div>
+          <div class="kpi auto"><div class="label">${t("inv.ledger.agencyFee")}</div><div class="value">$${ledger.totalAgencyFee.toFixed(2)}</div></div>
+          ${ledger.realAdSpend90d !== null ? `<div class="kpi gold"><div class="label">${t("inv.ledger.realSpend")}</div><div class="value">$${ledger.realAdSpend90d.toFixed(2)}</div></div>` : ""}
+        </div>
+      </div>
+    ` : ""}
     <div class="card" style="padding:0; overflow:hidden;">
       <table>
         <thead><tr>
-          <th>${t("inv.col.id")}</th><th>${t("inv.col.amount")}</th><th>${t("inv.col.status")}</th><th>${t("inv.col.due")}</th><th>${t("inv.col.action")}</th>
+          <th>${t("inv.col.id")}</th><th>${t("inv.col.amount")}</th><th>${t("inv.col.breakdown")}</th><th>${t("inv.col.status")}</th><th>${t("inv.col.due")}</th><th>${t("inv.col.action")}</th>
         </tr></thead>
         <tbody>
           ${DATA.invoices.map(i=>`
             <tr>
               <td>${i.code}</td>
               <td>${i.amount} ${i.currency}</td>
+              <td>${i.ad_budget_usd !== null ? `${t("inv.breakdown.ad")}: $${Number(i.ad_budget_usd).toFixed(2)} · ${t("inv.breakdown.fee")}: $${Number(i.agency_fee_usd).toFixed(2)}` : t("inv.breakdown.none")}</td>
               <td>${statusBadge(i.status)}</td>
               <td>${i.due_date}</td>
               <td><a class="dl-btn" href="/api/invoices/${i.id}/pdf">${t("inv.download")}</a></td>

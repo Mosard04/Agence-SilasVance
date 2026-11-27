@@ -4,6 +4,7 @@ const { z } = require('zod');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 const sec = require('../middleware/security');
+const leadDedup = require('../lib/leadDedup');
 
 const router = express.Router();
 
@@ -54,18 +55,26 @@ router.post('/', ah(async (req, res) => {
   // Empreinte (non réversible) de l'adresse IP : permet de repérer un spammeur répété sans conserver l'IP elle-même.
   const ipHash = crypto.createHmac('sha256', process.env.JWT_SECRET || 'zile').update(String(req.ip)).digest('hex').slice(0, 16);
 
+  // Dédoublonnage : ce prospect a-t-il déjà une fiche (même email, n'importe quand,
+  // n'importe quelle source) ? Si oui, cette soumission est rattachée à son historique
+  // au lieu de créer une fiche indépendante — voir lib/leadDedup.js.
+  const duplicateOfId = await leadDedup.findCanonicalLeadId(db, email);
+
   await db.query(
-    'INSERT INTO leads (name, email, company, branch, message, status, ip_hash) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [name, email, line(b.company, 200), branch, message, 'new', ipHash]
+    'INSERT INTO leads (name, email, company, branch, message, status, ip_hash, duplicate_of_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+    [name, email, line(b.company, 200), branch, message, 'new', ipHash, duplicateOfId]
   );
   res.status(201).json({ ok: true });
 }));
 
 // Public, aggregate-only count — used for honest social proof on the site.
-// Never exposes names, emails, or messages.
+// Never exposes names, emails, or messages. Ne compte que les leads CANONIQUES
+// (duplicate_of_id IS NULL) : une même personne qui revient 3 fois reste UNE
+// personne dans ce chiffre, pas trois — voir lib/leadDedup.js.
 router.get('/count', ah(async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=300'); // inutile de recalculer à chaque visite
-  const { rows } = await db.query('SELECT count(*) FROM leads');
+  // Cache-Control posé de façon centralisée dans server.js (voir la liste des
+  // routes publiques juste après sec.noStore) — une seule source de vérité.
+  const { rows } = await db.query('SELECT count(*) FROM leads WHERE duplicate_of_id IS NULL');
   res.json({ count: +rows[0].count });
 }));
 

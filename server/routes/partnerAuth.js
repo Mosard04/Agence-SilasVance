@@ -6,6 +6,7 @@ const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
 const { requirePartnerAuth, SECRET } = require('../middleware/partnerAuth');
 const sec = require('../middleware/security');
+const { computeFingerprint } = require('../middleware/fingerprint');
 
 const router = express.Router();
 const LoginSchema = z.object({ email: z.string().max(1000).optional().default(''), password: z.string().max(1000).optional().default('') });
@@ -71,7 +72,10 @@ router.post('/login', ah(async (req, res) => {
     await db.query('UPDATE partners SET password_hash = $2, password_algo = $3 WHERE id = $1', [partner.id, newHash, 'argon2']);
   }
 
-  await db.query('UPDATE partners SET failed_attempts = 0, lock_until = NULL WHERE id = $1', [partner.id]);
+  // La connexion réussie "réétablit la confiance" : l'empreinte de session est
+  // (re)posée ici, même si l'appareil a changé — sinon un changement légitime
+  // d'appareil serait bloqué par le zero-trust dès la requête suivante.
+  await db.query('UPDATE partners SET failed_attempts = 0, lock_until = NULL, session_fingerprint = $2 WHERE id = $1', [partner.id, computeFingerprint(req)]);
   issue(res, partner);
   res.json({ ok: true, name: partner.name });
 }));

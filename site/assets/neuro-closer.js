@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!messagesEl || !formEl) return;
 
   let sessionId = null;
+  let qualifiedPanelShown = false;
 
   function bubble(text, who) {
     const row = document.createElement("div");
@@ -37,6 +38,62 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function typingIndicator() {
     return bubble("···", "bot");
+  }
+
+  // Panneau affiché une seule fois, dès que le prospect est qualifié : un vrai
+  // lien PDF (généré depuis ses données réelles) + de vrais créneaux disponibles
+  // (pas juste "on vous recontacte") — réservation gérée par le serveur, pas par ce script.
+  async function showQualifiedPanel() {
+    if (qualifiedPanelShown || !sessionId) return;
+    qualifiedPanelShown = true;
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:4px;";
+    wrap.innerHTML = `
+      <a href="/api/neuro-closer/${sessionId}/diagnostic.pdf" target="_blank"
+         style="display:inline-block;background:var(--gold);color:#241a05;font-weight:600;font-size:13.5px;padding:9px 16px;border-radius:999px;text-decoration:none;">
+        📄 Télécharger mon diagnostic PDF
+      </a>
+      <div id="nc-slots" style="margin-top:12px; font-size:13.5px; color:var(--text-muted);">Chargement des créneaux disponibles…</div>
+    `;
+    messagesEl.appendChild(wrap);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
+    try {
+      const res = await fetch(`/api/neuro-closer/${sessionId}/slots`, { credentials: "include" });
+      const data = await res.json();
+      const slotsEl = wrap.querySelector("#nc-slots");
+      if (!data.slots || data.slots.length === 0) {
+        slotsEl.textContent = "Aucun créneau ouvert pour le moment — notre équipe vous recontacte directement.";
+        return;
+      }
+      slotsEl.innerHTML = "<div style='margin-bottom:6px;'>Choisis un créneau pour un appel de 15 minutes :</div>" +
+        data.slots.map(s => `<button data-slot="${s.id}" style="display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);color:var(--text);padding:8px 12px;border-radius:8px;margin-top:6px;cursor:pointer;font-size:13.5px;">${new Date(s.starts_at).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</button>`).join("");
+      slotsEl.querySelectorAll("[data-slot]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          btn.textContent = "Réservation…";
+          try {
+            const bookRes = await fetch(`/api/neuro-closer/${sessionId}/book`, {
+              method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+              body: JSON.stringify({ slotId: Number(btn.dataset.slot) }),
+            });
+            const bookData = await bookRes.json();
+            if (!bookRes.ok) {
+              btn.disabled = false;
+              btn.textContent = bookData.message || "Ce créneau n'est plus disponible.";
+              return;
+            }
+            slotsEl.innerHTML = `<div style="color:var(--ok);">✓ Rendez-vous confirmé le ${new Date(bookData.slot.starts_at).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.</div>`;
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = "Erreur — réessaie.";
+          }
+        });
+      });
+    } catch (e) {
+      wrap.querySelector("#nc-slots").textContent = "Impossible de charger les créneaux pour le moment.";
+    }
   }
 
   async function start() {
@@ -79,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.qualified) {
         statusEl.textContent = "● Prospect qualifié";
         statusEl.style.color = "var(--gold)";
+        showQualifiedPanel();
       }
     } catch (e) {
       typing.remove();

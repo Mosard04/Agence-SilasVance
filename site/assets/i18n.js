@@ -35,7 +35,7 @@ fr: {
   "dev.teaser.cta":"Voir le poste ouvert →",
 
   "home.cta.h2":"Par où voulez-vous commencer ?",
-  "home.cta.p":"Un audit gratuit de 15 minutes suffit pour savoir laquelle des deux branches vous fera gagner le plus, le plus vite.",
+  "home.cta.p":"Un audit gratuit de 15 minutes suffit pour savoir quelle branche vous fera gagner le plus, le plus vite.",
 
   "home.vision.eyebrow":"Notre ambition",
   "home.vision.h2":"Devenir la référence mondiale des marchés francophones et créolophones",
@@ -143,9 +143,9 @@ fr: {
   "careers.role3.comp":"Commission sur chaque contrat signé",
   "careers.role3.desc":"Prospection terrain dans votre département. Idéal pour un profil commercial déjà connecté localement.",
   "careers.role4.title":"Développeur Web & App (Code + No-Code)",
-  "careers.role4.type":"Prestataire / freelance — 100% télétravail — Pôle en construction",
+  "careers.role4.type":"Prestataire / freelance — 100% télétravail",
   "careers.role4.comp":"Rémunération par projet livré",
-  "careers.role4.desc":"Rejoignez le tout nouveau pôle Développement de Zile Group. Vous construisez des sites, applications et automatisations pour nos clients, à l'aide de code et de no-code (Make.com, Airtable). Idéal si vous voulez aider à construire cette branche depuis ses débuts, pas juste l'exécuter.",
+  "careers.role4.desc":"Rejoignez le pôle Développement de Zile Group. Vous construisez des sites, applications et automatisations pour nos clients, à l'aide de code et de no-code (Make.com, Airtable).",
   "careers.apply.h2":"Comment postuler",
   "careers.apply.p":"Envoyez votre CV et un court message expliquant pourquoi vous voulez rejoindre le projet.",
   "careers.apply.cta":"Postuler par e-mail",
@@ -280,6 +280,63 @@ fr: {
   "auto.faq.3.q":"Mes données sont-elles sécurisées ?","auto.faq.3.a":"Chaque client dispose d'un accès isolé — vos données ne sont jamais visibles par un autre compte.",
 
   "auto.final.h2":"Prêt à ne plus perdre un seul message ?","auto.final.p":"Configuration en 7 jours, test grandeur nature inclus.","auto.final.cta":"Démarrer mon automatisation",
+
+  "nav.dev":"Développement",
+  "home.dev.eyebrow":"Développement Web, App & No-Code",
+  "home.dev.h2":"Besoin d'un site ou d'une application ?",
+  "home.dev.p":"Sites vitrines, portails clients sur-mesure, ou automatisations No-Code (Make.com, Airtable) — notre 3ᵉ pôle construit l'outil numérique qu'il vous faut, pas celui qu'on a l'habitude de vendre.",
+  "home.dev.cta":"Voir la branche Développement →",
+
+  "dev.hero.eyebrow":"Branche Développement Web, App & No-Code",
+  "dev.hero.h1":"Votre outil numérique doit travailler pour vous, pas l'inverse.",
+  "dev.hero.sub":"Site vitrine qui convertit, portail client sur-mesure, ou automatisation No-Code pour aller plus vite — on choisit l'outil selon votre besoin réel, pas par habitude.",
+  "dev.hero.cta":"Décrire mon projet",
+
+  "dev.problem.eyebrow":"Le constat",
+  "dev.problem.h2":"Ce que coûte un outil mal pensé",
+  "dev.problem.1.h":"Un site qui ne vend pas","dev.problem.1.p":"Beau visuellement, mais aucun appel à l'action clair, aucune prise de rendez-vous : le site existe, il ne rapporte rien.",
+  "dev.problem.2.h":"Des outils qui ne se parlent pas","dev.problem.2.p":"Tableurs, WhatsApp, e-mail, réseaux sociaux : rien n'est connecté. Chaque tâche se refait à la main, chaque semaine.",
+  "dev.problem.3.h":"Un sur-mesure hors budget","dev.problem.3.p":"Un développement 100% code pour un besoin simple coûte souvent trois fois plus cher — et prend trois fois plus de temps — que nécessaire.",
+
+  "dev.solution.eyebrow":"Notre offre",
+  "dev.solution.h2":"Un pôle, plusieurs outils — on prend celui qui convient",
+  "dev.solution.1.h":"Sites vitrines sur-mesure","dev.solution.1.p":"Pensés pour convertir : appels à l'action clairs, prise de rendez-vous intégrée, rapides sur mobile.",
+  "dev.solution.2.h":"Applications web & portails clients","dev.solution.2.p":"Espaces de connexion, tableaux de bord, suivi de commandes — comme l'Espace Client de Zile Group lui-même.",
+  "dev.solution.3.h":"Automatisations No-Code","dev.solution.3.p":"Make.com, Airtable, Zapier : on relie vos outils existants sans réécrire tout votre système.",
+  "dev.solution.4.h":"E-commerce & paiement en ligne","dev.solution.4.p":"Boutique en ligne, paiement sécurisé, gestion des stocks — prêt à vendre, pas juste à afficher.",
+  "dev.solution.5.h":"Intégrations API","dev.solution.5.p":"CRM, calendrier, paiement, WhatsApp : vos outils connectés entre eux, sans ressaisie manuelle.",
+  "dev.solution.6.h":"Maintenance & évolutions","dev.solution.6.p":"Un site ou une app livré n'est jamais figé : corrections, mises à jour et nouvelles fonctionnalités au fil du temps.",
+
+  "dev.approach.eyebrow":"Notre méthode",
+  "dev.approach.h2":"Code ou No-Code : on choisit selon votre besoin, pas par dogme",
+  "dev.approach.code.h":"Quand le code a du sens","dev.approach.code.p":"Besoin unique, forte charge, ou intégration profonde avec vos systèmes existants : le code sur-mesure donne le contrôle total.",
+  "dev.approach.nocode.h":"Quand le No-Code a du sens","dev.approach.nocode.p":"Automatiser un processus, connecter deux outils, lancer vite : le No-Code livre en jours, pas en mois, pour une fraction du coût.",
+
+  "dev.process.eyebrow":"Le processus",
+  "dev.process.h2":"De l'idée à la mise en ligne",
+  "dev.process.1":"Découverte & cahier des charges — on cadre précisément ce dont vous avez besoin.",
+  "dev.process.2":"Maquette validée avant de coder — vous voyez et approuvez avant qu'une ligne de code soit écrite.",
+  "dev.process.3":"Développement & tests — construction par étapes, testée à chaque palier.",
+  "dev.process.4":"Mise en ligne, formation & support — vous repartez autonome, pas dépendant.",
+
+  "dev.pricing.h2":"Devis sur-mesure, pas de tarif générique","dev.pricing.p":"Le prix dépend du périmètre réel du projet — un site vitrine n'a rien à voir avec une application sur-mesure. Devis détaillé sous 48h, sans engagement.",
+  "dev.pricing.cta":"Demander un devis",
+  "guarantee.dev":"Période de retouches gratuites de 7 jours après la mise en ligne.",
+
+  "dev.faq.eyebrow":"Questions fréquentes",
+  "dev.faq.1.q":"Dois-je choisir entre code et No-Code ?","dev.faq.1.a":"Non — on recommande l'option la plus adaptée à votre besoin et votre budget, et on peut mélanger les deux sur un même projet.",
+  "dev.faq.2.q":"Combien de temps pour un site vitrine ?","dev.faq.2.a":"En général 2 à 4 semaines selon le contenu à préparer, du premier brief à la mise en ligne.",
+  "dev.faq.3.q":"J'ai déjà un site, vous pouvez l'améliorer ?","dev.faq.3.a":"Oui — audit de l'existant, puis corrections ciblées ou refonte complète selon ce qui est réellement nécessaire.",
+
+  "dev.final.h2":"Prêt à avoir un outil qui travaille vraiment pour vous ?","dev.final.p":"Devis gratuit sous 48h, sans engagement.","dev.final.cta":"Décrire mon projet",
+
+  "pricing.dev.h2":"Développement Web, App & No-Code","pricing.dev.sub":"Sites, applications, automatisations No-Code — tarification par projet, pas par abonnement.",
+  "devT1.name":"Site vitrine","devT1.desc":"Un site sur-mesure pensé pour convertir.","devT1.price":"300",
+  "devT1.f1":"Design sur-mesure, jusqu'à 5 pages","devT1.f2":"Responsive mobile","devT1.f3":"Formulaire de contact / prise de rendez-vous","devT1.f4":"Retouches gratuites 7 jours après mise en ligne",
+  "devT1.cta":"Demander un devis",
+  "devT2.badge":"Sur-mesure","devT2.name":"Application & automatisation","devT2.desc":"Portail client, application sur-mesure, ou automatisation No-Code.","devT2.price":"Sur devis",
+  "devT2.f1":"Application web ou portail client sur-mesure","devT2.f2":"Automatisations No-Code (Make.com, Airtable)","devT2.f3":"Intégrations API (CRM, paiement, calendrier)","devT2.f4":"Devis détaillé sous 48h, sans engagement",
+  "devT2.cta":"Décrire mon projet",
 },
 
 en: {
@@ -318,7 +375,7 @@ en: {
   "dev.teaser.cta":"See the open role →",
 
   "home.cta.h2":"Where do you want to start?",
-  "home.cta.p":"A free 15-minute audit is enough to tell you which division will move the needle fastest for you.",
+  "home.cta.p":"A free 15-minute audit is enough to tell you which division will move the needle fastest for you, out of all three.",
 
   "home.vision.eyebrow":"Our ambition",
   "home.vision.h2":"Becoming the global reference for French-speaking and Creole-speaking markets",
@@ -418,9 +475,9 @@ en: {
   "careers.role3.comp":"Commission on every signed contract",
   "careers.role3.desc":"Field prospecting in your department. Ideal for a sales profile already well-connected locally.",
   "careers.role4.title":"Web & App Developer (Code + No-Code)",
-  "careers.role4.type":"Contractor / freelance — 100% remote — Division under construction",
+  "careers.role4.type":"Contractor / freelance — 100% remote",
   "careers.role4.comp":"Pay per delivered project",
-  "careers.role4.desc":"Join Zile Group's brand-new Development division. You'll build sites, apps, and automations for our clients using code and no-code (Make.com, Airtable). Ideal if you want to help build this division from the ground up, not just execute on an established one.",
+  "careers.role4.desc":"Join Zile Group's Development division. You'll build sites, apps, and automations for our clients using code and no-code (Make.com, Airtable).",
   "careers.apply.h2":"How to apply",
   "careers.apply.p":"Send your resume and a short note explaining why you want to join the project.",
   "careers.apply.cta":"Apply by email",
@@ -551,6 +608,63 @@ en: {
   "auto.faq.3.q":"Is my data secure?","auto.faq.3.a":"Every client has isolated access — your data is never visible to another account.",
 
   "auto.final.h2":"Ready to stop losing messages?","auto.final.p":"7-day setup, real-conditions testing included.","auto.final.cta":"Start my automation",
+
+  "nav.dev":"Development",
+  "home.dev.eyebrow":"Web, App & No-Code Development",
+  "home.dev.h2":"Need a website or an application?",
+  "home.dev.p":"Custom websites, bespoke client portals, or No-Code automations (Make.com, Airtable) — our 3rd division builds the digital tool you actually need, not the one we're used to selling.",
+  "home.dev.cta":"See the Development division →",
+
+  "dev.hero.eyebrow":"Web, App & No-Code Development Division",
+  "dev.hero.h1":"Your digital tool should work for you, not the other way around.",
+  "dev.hero.sub":"A website that converts, a bespoke client portal, or No-Code automation to move faster — we pick the tool for your actual need, not out of habit.",
+  "dev.hero.cta":"Describe my project",
+
+  "dev.problem.eyebrow":"The reality",
+  "dev.problem.h2":"What a poorly designed tool costs you",
+  "dev.problem.1.h":"A website that doesn't sell","dev.problem.1.p":"Looks good, but no clear call to action, no booking flow: the site exists, it generates nothing.",
+  "dev.problem.2.h":"Tools that don't talk to each other","dev.problem.2.p":"Spreadsheets, WhatsApp, email, social media: nothing is connected. Every task gets redone by hand, every week.",
+  "dev.problem.3.h":"Custom work that blows the budget","dev.problem.3.p":"100% custom-coded development for a simple need often costs three times more — and takes three times longer — than necessary.",
+
+  "dev.solution.eyebrow":"What we offer",
+  "dev.solution.h2":"One division, several tools — we use whichever fits",
+  "dev.solution.1.h":"Custom websites","dev.solution.1.p":"Built to convert: clear calls to action, built-in booking, fast on mobile.",
+  "dev.solution.2.h":"Web apps & client portals","dev.solution.2.p":"Login areas, dashboards, order tracking — like Zile Group's own Client Space.",
+  "dev.solution.3.h":"No-Code automations","dev.solution.3.p":"Make.com, Airtable, Zapier: we connect your existing tools without rewriting your whole system.",
+  "dev.solution.4.h":"E-commerce & online payment","dev.solution.4.p":"Online store, secure checkout, inventory management — ready to sell, not just to display.",
+  "dev.solution.5.h":"API integrations","dev.solution.5.p":"CRM, calendar, payment, WhatsApp: your tools connected to each other, no manual re-entry.",
+  "dev.solution.6.h":"Maintenance & ongoing upgrades","dev.solution.6.p":"A delivered site or app is never frozen in time: fixes, updates, and new features over time.",
+
+  "dev.approach.eyebrow":"Our method",
+  "dev.approach.h2":"Code or No-Code: we choose based on your need, not dogma",
+  "dev.approach.code.h":"When code makes sense","dev.approach.code.p":"A unique need, heavy load, or deep integration with your existing systems: custom code gives full control.",
+  "dev.approach.nocode.h":"When No-Code makes sense","dev.approach.nocode.p":"Automating a process, connecting two tools, launching fast: No-Code ships in days, not months, for a fraction of the cost.",
+
+  "dev.process.eyebrow":"The process",
+  "dev.process.h2":"From idea to launch",
+  "dev.process.1":"Discovery & scope — we define precisely what you need.",
+  "dev.process.2":"Mockup approved before coding — you see and approve before a single line of code is written.",
+  "dev.process.3":"Development & testing — built in stages, tested at each milestone.",
+  "dev.process.4":"Launch, training & support — you leave self-sufficient, not dependent.",
+
+  "dev.pricing.h2":"Custom quotes, no generic pricing","dev.pricing.p":"The price depends on the project's actual scope — a basic website has nothing to do with a custom application. Detailed quote within 48h, no commitment.",
+  "dev.pricing.cta":"Request a quote",
+  "guarantee.dev":"7-day free touch-up period after launch.",
+
+  "dev.faq.eyebrow":"Frequently asked questions",
+  "dev.faq.1.q":"Do I have to choose between code and No-Code?","dev.faq.1.a":"No — we recommend whichever fits your need and budget best, and we can mix both on the same project.",
+  "dev.faq.2.q":"How long does a website take?","dev.faq.2.a":"Usually 2 to 4 weeks depending on content prep, from first brief to launch.",
+  "dev.faq.3.q":"I already have a site, can you improve it?","dev.faq.3.a":"Yes — we audit what exists, then apply targeted fixes or a full rebuild depending on what's actually needed.",
+
+  "dev.final.h2":"Ready for a tool that actually works for you?","dev.final.p":"Free quote within 48h, no commitment.","dev.final.cta":"Describe my project",
+
+  "pricing.dev.h2":"Web, App & No-Code Development","pricing.dev.sub":"Websites, apps, No-Code automations — priced per project, not per subscription.",
+  "devT1.name":"Website","devT1.desc":"A custom site built to convert.","devT1.price":"300",
+  "devT1.f1":"Custom design, up to 5 pages","devT1.f2":"Mobile responsive","devT1.f3":"Contact form / booking flow","devT1.f4":"7-day free touch-ups after launch",
+  "devT1.cta":"Request a quote",
+  "devT2.badge":"Custom","devT2.name":"App & automation","devT2.desc":"Client portal, custom app, or No-Code automation.","devT2.price":"Custom quote",
+  "devT2.f1":"Custom web app or client portal","devT2.f2":"No-Code automations (Make.com, Airtable)","devT2.f3":"API integrations (CRM, payment, calendar)","devT2.f4":"Detailed quote within 48h, no commitment",
+  "devT2.cta":"Describe my project",
 },
 
 es: {
@@ -589,7 +703,7 @@ es: {
   "dev.teaser.cta":"Ver el puesto abierto →",
 
   "home.cta.h2":"¿Por dónde quieres empezar?",
-  "home.cta.p":"Una auditoría gratuita de 15 minutos basta para saber qué división te dará resultados más rápido.",
+  "home.cta.p":"Una auditoría gratuita de 15 minutos basta para saber cuál de las tres divisiones te dará resultados más rápido.",
 
   "home.vision.eyebrow":"Nuestra ambición",
   "home.vision.h2":"Convertirnos en la referencia mundial de los mercados francófonos y criollófonos",
@@ -675,9 +789,9 @@ es: {
   "careers.role3.comp":"Comisión por cada contrato firmado",
   "careers.role3.desc":"Prospección de campo en tu departamento. Ideal para un perfil comercial ya bien conectado localmente.",
   "careers.role4.title":"Desarrollador Web & App (Código + No-Code)",
-  "careers.role4.type":"Contratista / freelance — 100% remoto — División en construcción",
+  "careers.role4.type":"Contratista / freelance — 100% remoto",
   "careers.role4.comp":"Pago por proyecto entregado",
-  "careers.role4.desc":"Únete a la nueva división de Desarrollo de Zile Group. Construirás sitios, aplicaciones y automatizaciones para nuestros clientes usando código y no-code (Make.com, Airtable). Ideal si quieres ayudar a construir esta división desde cero, no solo ejecutar una ya establecida.",
+  "careers.role4.desc":"Únete a la división de Desarrollo de Zile Group. Construirás sitios, aplicaciones y automatizaciones para nuestros clientes usando código y no-code (Make.com, Airtable).",
   "careers.apply.h2":"Cómo postular",
   "careers.apply.p":"Envía tu currículum y un breve mensaje explicando por qué quieres unirte al proyecto.",
   "careers.apply.cta":"Postular por correo",
@@ -822,6 +936,63 @@ es: {
   "auto.faq.3.q":"¿Mis datos están seguros?","auto.faq.3.a":"Cada cliente tiene acceso aislado — tus datos nunca son visibles para otra cuenta.",
 
   "auto.final.h2":"¿Listo para dejar de perder mensajes?","auto.final.p":"Configuración en 7 días, prueba en condiciones reales incluida.","auto.final.cta":"Iniciar mi automatización",
+
+  "nav.dev":"Desarrollo",
+  "home.dev.eyebrow":"Desarrollo Web, App & No-Code",
+  "home.dev.h2":"¿Necesitas un sitio web o una aplicación?",
+  "home.dev.p":"Sitios web a medida, portales de cliente personalizados, o automatizaciones No-Code (Make.com, Airtable) — nuestra 3ª división construye la herramienta digital que realmente necesitas, no la que acostumbramos vender.",
+  "home.dev.cta":"Ver la división de Desarrollo →",
+
+  "dev.hero.eyebrow":"División de Desarrollo Web, App & No-Code",
+  "dev.hero.h1":"Tu herramienta digital debe trabajar para ti, no al revés.",
+  "dev.hero.sub":"Un sitio web que convierte, un portal de cliente a medida, o automatización No-Code para avanzar más rápido — elegimos la herramienta según tu necesidad real, no por costumbre.",
+  "dev.hero.cta":"Describir mi proyecto",
+
+  "dev.problem.eyebrow":"La realidad",
+  "dev.problem.h2":"Lo que cuesta una herramienta mal pensada",
+  "dev.problem.1.h":"Un sitio que no vende","dev.problem.1.p":"Visualmente bonito, pero sin llamada a la acción clara, sin reserva de citas: el sitio existe, no genera nada.",
+  "dev.problem.2.h":"Herramientas que no se comunican entre sí","dev.problem.2.p":"Hojas de cálculo, WhatsApp, correo, redes sociales: nada está conectado. Cada tarea se repite a mano, cada semana.",
+  "dev.problem.3.h":"Un desarrollo a medida fuera de presupuesto","dev.problem.3.p":"Un desarrollo 100% a código para una necesidad simple suele costar tres veces más — y tomar tres veces más tiempo — de lo necesario.",
+
+  "dev.solution.eyebrow":"Nuestra oferta",
+  "dev.solution.h2":"Una división, varias herramientas — usamos la que conviene",
+  "dev.solution.1.h":"Sitios web a medida","dev.solution.1.p":"Pensados para convertir: llamadas a la acción claras, reserva de citas integrada, rápidos en móvil.",
+  "dev.solution.2.h":"Aplicaciones web & portales de cliente","dev.solution.2.p":"Áreas de acceso, paneles, seguimiento de pedidos — como el propio Espacio Cliente de Zile Group.",
+  "dev.solution.3.h":"Automatizaciones No-Code","dev.solution.3.p":"Make.com, Airtable, Zapier: conectamos tus herramientas existentes sin reescribir todo tu sistema.",
+  "dev.solution.4.h":"E-commerce & pago en línea","dev.solution.4.p":"Tienda en línea, pago seguro, gestión de inventario — listo para vender, no solo para mostrar.",
+  "dev.solution.5.h":"Integraciones API","dev.solution.5.p":"CRM, calendario, pago, WhatsApp: tus herramientas conectadas entre sí, sin reingreso manual.",
+  "dev.solution.6.h":"Mantenimiento & evoluciones","dev.solution.6.p":"Un sitio o app entregado nunca queda congelado: correcciones, actualizaciones y nuevas funciones con el tiempo.",
+
+  "dev.approach.eyebrow":"Nuestro método",
+  "dev.approach.h2":"Código o No-Code: elegimos según tu necesidad, no por dogma",
+  "dev.approach.code.h":"Cuando el código tiene sentido","dev.approach.code.p":"Necesidad única, alta carga, o integración profunda con tus sistemas existentes: el código a medida da control total.",
+  "dev.approach.nocode.h":"Cuando el No-Code tiene sentido","dev.approach.nocode.p":"Automatizar un proceso, conectar dos herramientas, lanzar rápido: el No-Code entrega en días, no en meses, por una fracción del costo.",
+
+  "dev.process.eyebrow":"El proceso",
+  "dev.process.h2":"De la idea a la puesta en marcha",
+  "dev.process.1":"Descubrimiento & alcance — definimos con precisión lo que necesitas.",
+  "dev.process.2":"Maqueta aprobada antes de programar — ves y apruebas antes de escribir una sola línea de código.",
+  "dev.process.3":"Desarrollo & pruebas — construcción por etapas, probada en cada hito.",
+  "dev.process.4":"Puesta en marcha, capacitación & soporte — te vas siendo autónomo, no dependiente.",
+
+  "dev.pricing.h2":"Cotización a medida, sin tarifa genérica","dev.pricing.p":"El precio depende del alcance real del proyecto — un sitio básico no tiene nada que ver con una aplicación a medida. Cotización detallada en 48h, sin compromiso.",
+  "dev.pricing.cta":"Solicitar cotización",
+  "guarantee.dev":"Periodo de retoques gratuitos de 7 días tras la puesta en marcha.",
+
+  "dev.faq.eyebrow":"Preguntas frecuentes",
+  "dev.faq.1.q":"¿Debo elegir entre código y No-Code?","dev.faq.1.a":"No — recomendamos la opción más adecuada a tu necesidad y presupuesto, y podemos combinar ambas en un mismo proyecto.",
+  "dev.faq.2.q":"¿Cuánto tiempo toma un sitio web?","dev.faq.2.a":"Generalmente de 2 a 4 semanas según el contenido a preparar, desde el primer briefing hasta la puesta en marcha.",
+  "dev.faq.3.q":"Ya tengo un sitio, ¿pueden mejorarlo?","dev.faq.3.a":"Sí — auditamos lo existente, luego aplicamos correcciones puntuales o una renovación completa según lo que realmente se necesite.",
+
+  "dev.final.h2":"¿Listo para tener una herramienta que realmente trabaje para ti?","dev.final.p":"Cotización gratuita en 48h, sin compromiso.","dev.final.cta":"Describir mi proyecto",
+
+  "pricing.dev.h2":"Desarrollo Web, App & No-Code","pricing.dev.sub":"Sitios, aplicaciones, automatizaciones No-Code — tarificación por proyecto, no por suscripción.",
+  "devT1.name":"Sitio web","devT1.desc":"Un sitio a medida pensado para convertir.","devT1.price":"300",
+  "devT1.f1":"Diseño a medida, hasta 5 páginas","devT1.f2":"Responsive en móvil","devT1.f3":"Formulario de contacto / reserva de citas","devT1.f4":"Retoques gratuitos 7 días tras la puesta en marcha",
+  "devT1.cta":"Solicitar cotización",
+  "devT2.badge":"A medida","devT2.name":"Aplicación & automatización","devT2.desc":"Portal de cliente, aplicación a medida, o automatización No-Code.","devT2.price":"Cotización a medida",
+  "devT2.f1":"Aplicación web o portal de cliente a medida","devT2.f2":"Automatizaciones No-Code (Make.com, Airtable)","devT2.f3":"Integraciones API (CRM, pago, calendario)","devT2.f4":"Cotización detallada en 48h, sin compromiso",
+  "devT2.cta":"Describir mi proyecto",
 }
 };
 

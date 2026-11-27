@@ -2,6 +2,8 @@ const express = require('express');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 const { requireAuth } = require('../middleware/auth');
+const secretsStore = require('../lib/secretsStore');
+const metaAds = require('../lib/metaAds');
 
 const router = express.Router();
 
@@ -29,7 +31,42 @@ router.get('/data', requireAuth, ah(async (req, res) => {
 
   const invoices = (await db.query('SELECT * FROM invoices WHERE client_id = $1 ORDER BY due_date', [clientId])).rows;
 
-  res.json({ client, projects, calendar, chatbotStats, invoices });
+  // Grand livre transparent : cumul de ce qui a été facturé comme budget pub vs
+  // honoraires agence (voir migrations/018_invoice_ledger.sql) — seules les factures
+  // DÉJÀ ventilées par l'admin comptent (ad_budget_usd non NULL).
+  const ledgered = invoices.filter(i => i.ad_budget_usd !== null);
+  const totalAdBudget = ledgered.reduce((s, i) => s + Number(i.ad_budget_usd), 0);
+  const totalAgencyFee = ledgered.reduce((s, i) => s + Number(i.agency_fee_usd), 0);
+
+  // Rapprochement avec la DÉPENSE RÉELLE sur Meta Ads, si ce client a un compte
+  // publicitaire connecté (voir lib/metaAds.js) — la vraie preuve de transparence :
+  // pas seulement "voici ce qu'on t'a facturé", mais "voici ce qui a vraiment été
+  // dépensé sur ton compte". Dégradation gracieuse : aucune connexion, ou erreur
+  // Meta (token expiré...), et ce rapprochement est simplement absent — le reste du
+  // portail continue de fonctionner normalement.
+  let realAdSpend90d = null;
+  const adAccounts = (await db.query(
+    "SELECT id, ad_account_id FROM client_ad_accounts WHERE client_id = $1 AND platform = 'meta' AND status = 'active'",
+    [clientId]
+  )).rows;
+  if (adAccounts.length > 0) {
+    try {
+      let total = 0;
+      for (const acc of adAccounts) {
+        const token = await secretsStore.get(`meta_ads_token:${acc.id}`);
+        if (!token) continue;
+        const insightRows = await metaAds.fetchDailyCampaignInsights(acc.ad_account_id, token, 90);
+        total += insightRows.reduce((s, r) => s + Number(r.spend || 0), 0);
+      }
+      realAdSpend90d = total;
+    } catch (e) {
+      realAdSpend90d = null;
+    }
+  }
+
+  const ledger = { totalAdBudget, totalAgencyFee, realAdSpend90d };
+
+  res.json({ client, projects, calendar, chatbotStats, invoices, ledger });
 }));
 
 module.exports = router;

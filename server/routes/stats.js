@@ -1,8 +1,11 @@
 const express = require('express');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
+const cache = require('../lib/cache');
 
 const router = express.Router();
+const CACHE_KEY = 'stats:counters';
+const CACHE_TTL = 30; // secondes — assez court pour qu'une mise à jour manuelle apparaisse vite
 
 // ============================================================
 // AIRTABLE HOOK — placeholder for your real credentials.
@@ -59,13 +62,19 @@ async function readLocal() {
 }
 
 router.get('/counters', ah(async (req, res) => {
+  const cached = await cache.get(CACHE_KEY);
+  if (cached) return res.json(cached);
+
+  let data;
   try {
-    const airtable = await fetchFromAirtable();
-    if (airtable) return res.json(airtable);
+    data = await fetchFromAirtable();
   } catch (err) {
     // Airtable unreachable/misconfigured — fall through to local data rather than error out.
   }
-  res.json(await readLocal());
+  if (!data) data = await readLocal();
+
+  await cache.set(CACHE_KEY, data, CACHE_TTL);
+  res.json(data);
 }));
 
 // Manual update — used until Airtable is connected, or as a simple internal override.
@@ -83,6 +92,7 @@ router.post('/counters', ah(async (req, res) => {
        revenue_generated = EXCLUDED.revenue_generated, errors_avoided = EXCLUDED.errors_avoided, month = EXCLUDED.month`,
     [Number(hoursDestroyed) || 0, Number(revenueGenerated) || 0, Number(errorsAvoided) || 0, new Date().toISOString().slice(0, 7)]
   );
+  await cache.del(CACHE_KEY);
   res.json({ ok: true });
 }));
 

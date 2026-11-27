@@ -18,6 +18,10 @@
   --auto-dim: #1bb8a9;
   --auto-soft: rgba(35,213,196,0.12);
 
+  --dev: #7c8cff;
+  --dev-dim: #6271e6;
+  --dev-soft: rgba(124,140,255,0.12);
+
   --gold: #e8b95b;
 
   --radius: 14px;
@@ -222,6 +226,8 @@ p{ margin:0; }
 }
 .btn-lg.mkt{ background: var(--mkt); color:#1a0d08; }
 .btn-lg.auto{ background: var(--auto); color:#06201d; }
+.btn-lg.dev{ background: var(--dev); color:#0d0f24; }
+.half-cta.dev{ background: var(--dev); color:#0d0f24; }
 
 footer{ border-top:1px solid var(--line); padding: 40px 0; }
 footer .wrap{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:16px; color: var(--text-muted); font-size:13px; }
@@ -229,6 +235,19 @@ footer .wrap{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:1
 /* page-accent helper: pages set --accent for section reuse */
 .page-mkt{ --accent: var(--mkt); }
 .page-auto{ --accent: var(--auto); }
+.page-dev{ --accent: var(--dev); }
+
+/* Carte pôle Développement sur la page d'accueil — même famille que .card, en
+   plus grand et coloré, pour que ce 3e pôle ait un vrai poids visuel (pas un
+   petit encart "pôle en construction" comme avant). */
+.dev-feature{
+  background: linear-gradient(155deg, var(--dev-soft), transparent 60%), var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 36px; display:flex; align-items:center; gap:28px; flex-wrap:wrap; justify-content:space-between;
+}
+.dev-feature .icon{ font-size:30px; }
+.dev-feature h2{ font-size:22px; color: var(--dev); margin-top:8px; }
+.dev-feature p{ color:var(--text-muted); font-size:15px; max-width:420px; margin-top:8px; }
 
 @media (max-width: 860px){
   .split{ grid-template-columns: 1fr; }

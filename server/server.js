@@ -23,8 +23,9 @@ const creatorMissionsRoutes = require('./routes/creatorMissions');
 const creatorsPublicRoutes = require('./routes/creatorsPublic');
 const neuroCloserRoutes = require('./routes/neuroCloser');
 const creatorGatekeeperRoutes = require('./routes/creatorGatekeeper');
+const adActionsRoutes = require('./routes/adActions');
 const vipEscalationMiddleware = require('./middleware/vipEscalation');
-const { loginLimiter, formLimiter, generalLimiter } = require('./middleware/rateLimiters');
+const { loginLimiter, formLimiter, generalLimiter, chatLimiter } = require('./middleware/rateLimiters');
 const sec = require('./middleware/security');
 sec.bootChecks();            
 const DEFAULT_SECRET = 'dev-secret-change-me-before-deploying';
@@ -36,11 +37,31 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET === DEFAULT_SECRET) {
   console.warn('');
 }
 
+// Discrétion : l'Espace Admin ne vit pas forcément sur "/admin" — un chemin
+// secret, défini dans server/.env (ADMIN_SECRET_PATH), est beaucoup plus dur à
+// deviner pour un scanner automatique (dirb/gobuster testent "/admin" en priorité,
+// jamais une valeur aléatoire). Ce n'est qu'une couche d'obscurité en plus du
+// vrai mur de sécurité (mot de passe Argon2id + TOTP) — pas un remplacement.
+const ADMIN_PATH = (process.env.ADMIN_SECRET_PATH || 'admin').replace(/^\/+|\/+$/g, '');
+if (ADMIN_PATH === 'admin') {
+  console.warn('');
+  console.warn('  ⚠️  DISCRÉTION : ADMIN_SECRET_PATH n\'est pas défini — l\'Espace Admin reste sur "/admin",');
+  console.warn('     le premier chemin que tente n\'importe quel scanner automatique. Mets une valeur');
+  console.warn('     aléatoire dans server/.env (et dans site/assets/zile-nav.js, même valeur) avant la mise en ligne.');
+  console.warn('');
+}
+
 const app = express();
 app.use(sec.forceHttps);
 const isProd = process.env.NODE_ENV === 'production';
 
 app.set('trust proxy', 1); // correct client IPs behind a reverse proxy (Nginx/Cloudflare) once deployed
+
+// Honeypot + ban IP automatique : posé tout en haut, avant tout le reste — une IP
+// déjà bannie, ou qui vient de toucher un piège, ne doit consommer aucune autre
+// ressource du serveur (pas de helmet, pas de parsing JSON, rien).
+const honeypot = require('./middleware/honeypot');
+app.use(honeypot.middleware(ADMIN_PATH));
 
 // ---- Security headers (helmet: sets CSP, X-Frame-Options, HSTS, etc.) ----
 app.use(helmet({
@@ -58,21 +79,54 @@ app.use(helmet({
 
 app.use(express.json({ limit: '100kb' })); // caps payload size — blocks oversized-body abuse
 app.use(cookieParser());
+
+// Jeton anti-CSRF : posé globalement (pas seulement sur /api) pour que le cookie
+// existe dès le premier chargement d'une page HTML, avant même la première requête
+// POST du visiteur — voir middleware/security.js pour le détail du mécanisme.
+app.use(sec.ensureCsrfCookie);
+
+// Routes Mastra authentifiées par clé API (en-tête X-Agency-Key, voir
+// server/middleware/agencyAuth.js), pas par cookie de session — exemption CSRF
+// explicitement autorisée par l'utilisateur, étroite par chemin EXACT (voir
+// skipCsrf dans middleware/security.js) : seules ces deux routes sautent la
+// vérification, tout le reste de /api/* reste protégé normalement.
+app.use('/api/rag', (req, res, next) => { req.skipCsrf = true; next(); });
+app.use('/api/agents', (req, res, next) => { req.skipCsrf = true; next(); });
+
 app.use('/api', sec.sameOrigin);
+app.use('/api', sec.verifyCsrf);
 app.use('/api', generalLimiter);
+
+// Par défaut, rien sous /api n'est mis en cache (navigateur, proxy, ou futur CDN) —
+// la plupart de ces routes dépendent d'un cookie de session et ne doivent jamais
+// être servies à quelqu'un d'autre que la personne qui les a demandées. Les
+// quelques routes vraiment publiques et identiques pour tout le monde ci-dessous
+// remplacent explicitement ce défaut par un cache public court — c'est seulement
+// celles-là qu'un CDN mis en place plus tard pourra effectivement mettre en cache.
+app.use('/api', sec.noStore);
+app.use('/api/stats/counters', sec.publicCache(30));
+app.use('/api/creators/showcase', sec.publicCache(60));
+app.use('/api/creator-applications/count', sec.publicCache(60));
+app.use('/api/leads/count', sec.publicCache(60));
+app.use('/api/audit/count', sec.publicCache(60));
+app.use('/api/hub/plans', sec.publicCache(300));
 
 // ---- Real API (auth, portal data, PDF invoices, contact leads, diagnostic audit, live counters) ----
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/partner-auth/login', loginLimiter);
-app.use('/api/admin-auth/login', loginLimiter);
+app.use(`/api/${ADMIN_PATH}-auth/login`, loginLimiter);
 app.use('/api/leads', formLimiter, vipEscalationMiddleware);
 app.use('/api/audit', formLimiter, vipEscalationMiddleware);
 app.use('/api/creator-applications', formLimiter);
 app.use('/api/neuro-closer/start', formLimiter);
 app.use('/api/creator-gatekeeper/start', formLimiter);
+app.use('/api/neuro-closer/message', chatLimiter);
+app.use('/api/creator-gatekeeper/message', chatLimiter);
+app.use('/api/creator-gatekeeper/hitl-decide', loginLimiter); // lien à token : même rigueur qu'un login contre le brute-force
+app.use('/api/ad-actions/decide', loginLimiter); // idem : lien à token, dépense réelle derrière
 app.use('/api/hub/login', loginLimiter);
 app.use('/api/hub', hubRoutes);
-app.use('/api/admin-hub', hubAdminRoutes(requireAdmin));
+app.use(`/api/${ADMIN_PATH}-hub`, hubAdminRoutes(requireAdmin));
 app.use('/api/auth', authRoutes);
 app.use('/api/portal', portalRoutes);
 app.use('/api/invoices', invoiceRoutes);
@@ -81,14 +135,18 @@ app.use('/api/audit', auditRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/partner-auth', partnerAuthRoutes);
 app.use('/api/commissions', commissionsRoutes);
-app.use('/api/admin-auth', adminAuthRoutes);
-app.use('/api/admin', adminRoutes);
+app.use(`/api/${ADMIN_PATH}-auth`, adminAuthRoutes);
+app.use(`/api/${ADMIN_PATH}`, adminRoutes);
 app.use('/api/videos', videosRoutes);
 app.use('/api/creator-applications', creatorApplicationsRoutes);
 app.use('/api/my-missions', creatorMissionsRoutes);
 app.use('/api/creators', creatorsPublicRoutes);
 app.use('/api/neuro-closer', neuroCloserRoutes);
 app.use('/api/creator-gatekeeper', creatorGatekeeperRoutes);
+app.use('/api/ad-actions', adActionsRoutes);
+
+// ---- Health check (pour le load balancer / orchestrateur — doit répondre vite et sans DB) ----
+app.get('/healthz', (req, res) => res.status(200).json({ status: 'ok', pid: process.pid }));
 
 
 // ---- Pilot Diagnostic PDF Generator (Limanet / Artibonite) ----
@@ -176,30 +234,121 @@ app.get('/api/demo-diagnostic/:id', (req, res) => {
 });
 
 // ---- Static sites ----
-app.use('/', express.static(path.join(__dirname, '..', 'site')));
-app.use('/app', express.static(path.join(__dirname, '..', 'webapp')));
-app.use('/partner', express.static(path.join(__dirname, '..', 'partner')));
-app.use('/admin', express.static(path.join(__dirname, '..', 'admin')));
-
-// ---- 404 fallback (site only — /app, /partner, /admin are single-page apps, they handle their own routing) ----
-app.use((req, res, next) => {
-  if (req.path.startsWith('/app') || req.path.startsWith('/partner') || req.path.startsWith('/admin') || req.path.startsWith('/api')) return next();
-  res.status(404).sendFile(path.join(__dirname, '..', 'site', '404.html'));
-});
-app.use((err, req, res, next) => {
-  if (res.headersSent) return next(err);
-  const s = err.status || 500;
-  res.status(s).json({ error: s === 413 ? 'payload_too_large' : 'server_error' });
-});
+// En-têtes pensés pour qu'un CDN (Cloudflare, etc.) mis devant le site plus tard
+// fonctionne bien sans aucun changement de code :
+//   - HTML : no-cache (toujours revalidé) — les fichiers n'ont pas de nom versionné
+//     (ex. style.css, pas style.a1b2c3.css), donc une page HTML qui resterait en
+//     cache pourrait continuer à pointer vers une ancienne version après un déploiement.
+//   - CSS/JS/images/fonts : cache public 1h — un compromis raisonnable sans build
+//     à hash de fichiers ; si un jour un système de versionnement des noms de
+//     fichiers est ajouté, ça peut passer à "public, max-age=31536000, immutable".
+const staticOptions = {
+  setHeaders(res, filePath) {
+    res.setHeader('Cache-Control', filePath.endsWith('.html') ? 'no-cache' : 'public, max-age=3600');
+  },
+};
+app.use('/', express.static(path.join(__dirname, '..', 'site'), staticOptions));
+app.use('/app', express.static(path.join(__dirname, '..', 'webapp'), staticOptions));
+app.use('/partner', express.static(path.join(__dirname, '..', 'partner'), staticOptions));
+app.use(`/${ADMIN_PATH}`, express.static(path.join(__dirname, '..', 'admin'), staticOptions));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log('');
-  console.log('  Zile Group — serveur local démarré');
-  console.log('  ────────────────────────────────────────');
-  console.log(`  Site vitrine      → http://localhost:${PORT}/`);
-  console.log(`  Espace Client     → http://localhost:${PORT}/app/`);
-  console.log(`  Espace Partenaire → http://localhost:${PORT}/partner/`);
-  console.log(`  Espace Admin      → http://localhost:${PORT}/admin/`);
-  console.log('');
-});
+const workerTag = process.env.NODE_APP_INSTANCE ? ` (worker pid ${process.pid})` : '';
+
+// Déclaré ici (portée module) pour que shutdown() plus bas puisse l'appeler —
+// assigné à l'intérieur de l'IIFE async ci-dessous, après le montage de Mastra.
+let server;
+
+// Mastra (@mastra/*) est ESM-only — chargé par import() dynamique depuis ce fichier
+// CommonJS (zéro build step ailleurs dans le projet). Démarrage toléré en échec :
+// si pgvector n'est pas installé sur Postgres (CREATE EXTENSION vector), ou si
+// Mastra échoue pour une autre raison, le RESTE du site doit continuer à
+// fonctionner normalement — voir server/mastra/index.mjs.
+//
+// IMPORTANT : monté AVANT le fallback 404 et le gestionnaire d'erreur générique
+// ci-dessous — Express exige que ses routes soient enregistrées avant eux (un
+// gestionnaire d'erreur doit toujours être le DERNIER middleware). Comme ce montage
+// est asynchrone (import() dynamique), tout le reste du bas de ce fichier est
+// entré dans cette même IIFE pour respecter cet ordre.
+let mastraInstance = null;
+(async () => {
+  try {
+    const { mountMastra } = await import('./mastra/index.mjs');
+    mastraInstance = await mountMastra(app);
+  } catch (err) {
+    console.warn('  ⚠️  Mastra non démarré (' + err.message + ') — le reste du serveur continue normalement.');
+  }
+
+  // ---- 404 fallback (site only — /app, /partner, l'admin sont des SPA, elles gèrent leur propre routage) ----
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/app') || req.path.startsWith('/partner') || req.path.startsWith(`/${ADMIN_PATH}`) || req.path.startsWith('/api')) return next();
+    res.status(404).sendFile(path.join(__dirname, '..', 'site', '404.html'));
+  });
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const s = err.status || 500;
+    res.status(s).json({ error: s === 413 ? 'payload_too_large' : 'server_error' });
+  });
+
+  server = app.listen(PORT, () => {
+    console.log('');
+    console.log(`  Zile Group — serveur local démarré${workerTag}`);
+    console.log('  ────────────────────────────────────────');
+    console.log(`  Site vitrine      → http://localhost:${PORT}/`);
+    console.log(`  Espace Client     → http://localhost:${PORT}/app/`);
+    console.log(`  Espace Partenaire → http://localhost:${PORT}/partner/`);
+    console.log(`  Espace Admin      → http://localhost:${PORT}/${ADMIN_PATH}/  (chemin discret — pas de lien public vers cette URL)`);
+    console.log('');
+  });
+
+  // Balayage quotidien du risque de désabonnement (voir lib/churnScheduler.js) —
+  // détecte les clients qui FRANCHISSENT le seuil et fait rédiger un brouillon de
+  // relance par l'agent Mastra Neuro-Closer (jamais envoyé automatiquement, voir
+  // mastra/churnOutreach.mjs). setInterval simple plutôt qu'une dépendance cron :
+  // une seule tâche récurrente, pas besoin de la syntaxe cron pour ça. Si Mastra
+  // n'a pas démarré (pgvector absent...), le balayage tourne quand même — seule la
+  // rédaction du brouillon est sautée (pas de mastraInstance), le calcul du score
+  // et l'historique continuent de fonctionner.
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  async function runDailyChurnSweep() {
+    try {
+      const churnScheduler = require('./lib/churnScheduler');
+      const discordHitl = require('./lib/discordHitl');
+      let draftOutreachMessage = null;
+      if (mastraInstance) {
+        const { draftOutreachMessage: draft } = await import('./mastra/churnOutreach.mjs');
+        draftOutreachMessage = (args) => draft(mastraInstance, args);
+      }
+      await churnScheduler.runChurnRiskSweep({
+        draftOutreachMessage,
+        notifyDraft: async ({ clientName, score, draft }) => {
+          await discordHitl.sendDecisionConfirmation(
+            process.env.DISCORD_CHURN_WEBHOOK,
+            `⚠️ **Risque de désabonnement** — ${clientName} vient de franchir le seuil (score ${score}/100).\n\n` +
+            `Brouillon de message proposé par l'agent :\n> ${draft}\n\n` +
+            `À relire et envoyer toi-même depuis l'onglet admin "Risque de désabonnement".`
+          );
+        },
+      });
+    } catch (err) {
+      console.warn('  ⚠️  Balayage du risque de désabonnement a échoué :', err.message);
+    }
+  }
+  setTimeout(runDailyChurnSweep, 30 * 1000); // laisse le serveur finir de démarrer
+  setInterval(runDailyChurnSweep, ONE_DAY_MS);
+})();
+
+// Arrêt propre : laisse les requêtes en cours se terminer avant de fermer
+// (important derrière un load balancer / orchestrateur qui redémarre les instances).
+const { pool } = require('./db');
+function shutdown(signal) {
+  console.log(`\n  Signal ${signal} reçu, arrêt propre${workerTag}...`);
+  server.close(() => {
+    pool.end().then(() => process.exit(0)).catch(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10000).unref(); // filet de sécurité si une requête traîne
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+module.exports = app;

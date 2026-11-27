@@ -1,16 +1,38 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+const crypto = require('crypto');
 const db = require('../db');
 const password = require('../lib/password');
 const ah = require('../lib/asyncRoute');
 const { approveCreatorApplication } = require('../lib/creatorApproval');
+const funnelAnalytics = require('../lib/funnelAnalytics');
+const metaAds = require('../lib/metaAds');
+const adFatigue = require('../lib/adFatigue');
+const secretsStore = require('../lib/secretsStore');
+const discordHitl = require('../lib/discordHitl');
+const budgetGuard = require('../lib/budgetGuard');
+const sectorBlueprints = require('../lib/sectorBlueprints');
+const accountingExport = require('../lib/accountingExport');
+const { hashKey } = require('../middleware/agencyAuth');
+const churnRisk = require('../lib/churnRisk');
 const { requireAdminAuth } = require('../middleware/adminAuth');
+const { requireRole } = require('../middleware/rbac');
 const { videoPath } = require('./videos');
 const sec = require('../middleware/security');
+const auditChain = require('../lib/auditChain');
+const ragIngest = require('../lib/ragIngest');
+const embeddings = require('../lib/embeddings');
 
 const router = express.Router();
 router.use(sec.noStore);
 router.use(requireAdminAuth); // every route below requires an admin session
+// Les routes de LECTURE (GET) restent ouvertes aux deux rôles — un admin 'support'
+// doit pouvoir consulter le tableau de bord. Chaque route d'ÉCRITURE (POST) qui
+// modifie des données sensibles (clients, partenaires, commissions, candidatures,
+// compteurs publics, missions) exige explicitement 'super_admin' ci-dessous.
+const superAdminOnly = requireRole('super_admin');
 
 const TIER_THRESHOLD = 50; // points pour passer Créateur Élite
 
@@ -46,14 +68,295 @@ router.get('/overview', ah(async (req, res) => {
   });
 }));
 
+// ---- Détecteur de goulots d'étranglement ----
+// Repère, sur les deux entonnoirs instrumentés (Neuro-Closer commercial, Gatekeeper
+// Créateurs Élite), l'étape où le taux de conversion est le plus faible — et si ce
+// goulot s'aggrave par rapport à la période précédente de même durée.
+async function countFunnelStage(sql, params) {
+  return +(await db.query(sql, params)).rows[0].count;
+}
+
+async function neuroCloserFunnel(start, end) {
+  const [started, qualified, leads, booked] = await Promise.all([
+    countFunnelStage("SELECT count(*) FROM neuro_closer_sessions WHERE created_at >= $1 AND created_at < $2", [start, end]),
+    countFunnelStage("SELECT count(*) FROM neuro_closer_sessions WHERE status = 'qualified' AND created_at >= $1 AND created_at < $2", [start, end]),
+    countFunnelStage("SELECT count(*) FROM leads WHERE source = 'neuro_closer' AND created_at >= $1 AND created_at < $2", [start, end]),
+    countFunnelStage(
+      `SELECT count(*) FROM appointment_slots s JOIN leads l ON l.id = s.lead_id
+       WHERE s.status = 'booked' AND l.source = 'neuro_closer' AND s.booked_at >= $1 AND s.booked_at < $2`,
+      [start, end]
+    ),
+  ]);
+  return funnelAnalytics.computeFunnel([
+    { name: 'sessions_demarrees', count: started },
+    { name: 'sessions_qualifiees', count: qualified },
+    { name: 'leads_captures', count: leads },
+    { name: 'rdv_reserves', count: booked },
+  ]);
+}
+
+async function gatekeeperFunnel(start, end) {
+  const [started, submitted, approved] = await Promise.all([
+    countFunnelStage("SELECT count(*) FROM creator_gatekeeper_sessions WHERE created_at >= $1 AND created_at < $2", [start, end]),
+    countFunnelStage("SELECT count(*) FROM creator_applications WHERE created_at >= $1 AND created_at < $2", [start, end]),
+    countFunnelStage(
+      "SELECT count(*) FROM creator_applications WHERE created_at >= $1 AND created_at < $2 AND (status = 'approuve' OR auto_decision IN ('approuve_auto', 'approuve_hitl'))",
+      [start, end]
+    ),
+  ]);
+  return funnelAnalytics.computeFunnel([
+    { name: 'entretiens_demarres', count: started },
+    { name: 'candidatures_soumises', count: submitted },
+    { name: 'candidatures_approuvees', count: approved },
+  ]);
+}
+
+router.get('/bottlenecks', ah(async (req, res) => {
+  const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+  const now = new Date();
+  const periodStart = new Date(now - days * 86400000);
+  const previousStart = new Date(now - 2 * days * 86400000);
+
+  const [ncCurrent, ncPrevious, gkCurrent, gkPrevious] = await Promise.all([
+    neuroCloserFunnel(periodStart, now),
+    neuroCloserFunnel(previousStart, periodStart),
+    gatekeeperFunnel(periodStart, now),
+    gatekeeperFunnel(previousStart, periodStart),
+  ]);
+
+  res.json({
+    days,
+    funnels: {
+      neuro_closer: { ...ncCurrent, transitions: funnelAnalytics.compareTrend(ncCurrent, ncPrevious) },
+      gatekeeper: { ...gkCurrent, transitions: funnelAnalytics.compareTrend(gkCurrent, gkPrevious) },
+    },
+  });
+}));
+
+// ---- Fatigue publicitaire (Meta Ads) ----
+// Connexion MANUELLE pour l'instant : le vrai flux OAuth "Se connecter avec Facebook"
+// demande l'App Review de Meta (permission ads_read hors de ta propre équipe) + la
+// Vérification d'Entreprise — voir le bloc de commentaires dans server/.env.example.
+// En attendant, l'admin colle ici l'identifiant du compte pub + un token généré à la
+// main dans Meta Business Manager. Le token est chiffré (vault_secrets), jamais stocké
+// en clair ni renvoyé au navigateur.
+router.get('/client-ad-accounts', ah(async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT caa.id, caa.client_id AS "clientId", c.name AS "clientName", caa.platform,
+            caa.ad_account_id AS "adAccountId", caa.label, caa.status, caa.created_at AS "createdAt"
+     FROM client_ad_accounts caa JOIN clients c ON c.id = caa.client_id
+     ORDER BY caa.created_at DESC`
+  );
+  res.json(rows);
+}));
+
+router.post('/client-ad-accounts', superAdminOnly, ah(async (req, res) => {
+  const clientId = idOf(req.body.clientId);
+  const adAccountId = str(req.body.adAccountId, 64);
+  const accessToken = str(req.body.accessToken, 2000);
+  const label = str(req.body.label, 200);
+  if (!clientId || !adAccountId || !accessToken) return res.status(400).json({ error: 'missing_fields' });
+  if (!(await db.query('SELECT id FROM clients WHERE id = $1', [clientId])).rows[0]) return res.status(404).json({ error: 'client_not_found' });
+
+  let row;
+  try {
+    const { rows } = await db.query(
+      "INSERT INTO client_ad_accounts (client_id, platform, ad_account_id, label) VALUES ($1, 'meta', $2, $3) RETURNING id",
+      [clientId, adAccountId, label]
+    );
+    row = rows[0];
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'already_connected' });
+    throw e;
+  }
+  await secretsStore.set(`meta_ads_token:${row.id}`, accessToken);
+  audit(req, 'client_ad_account_connected', { clientId, adAccountId });
+  res.status(201).json({ ok: true, id: row.id });
+}));
+
+router.post('/client-ad-accounts/:id/revoke', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query("UPDATE client_ad_accounts SET status = 'revoked' WHERE id = $1 AND status = 'active'", [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  await secretsStore.remove(`meta_ads_token:${id}`);
+  audit(req, 'client_ad_account_revoked', { id });
+  res.json({ ok: true });
+}));
+
+router.get('/client-ad-accounts/:id/fatigue', ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const days = Math.min(90, Math.max(7, Number(req.query.days) || 30));
+
+  const { rows } = await db.query('SELECT * FROM client_ad_accounts WHERE id = $1', [id]);
+  const account = rows[0];
+  if (!account) return res.status(404).json({ error: 'not_found' });
+  if (account.status !== 'active') return res.status(409).json({ error: 'revoked' });
+
+  const token = await secretsStore.get(`meta_ads_token:${id}`);
+  if (!token) return res.status(409).json({ error: 'no_token' });
+
+  try {
+    const insightRows = await metaAds.fetchDailyCampaignInsights(account.ad_account_id, token, days);
+    const campaigns = metaAds.groupByCampaign(insightRows).map(c => ({
+      campaignId: c.campaignId,
+      campaignName: c.campaignName,
+      series: c.series,
+      ...adFatigue.detectFatigue(c.series),
+    }));
+    res.json({ days, campaigns });
+  } catch (err) {
+    if (err instanceof metaAds.MetaApiError) return res.status(502).json({ error: 'meta_api_error', message: err.message, code: err.code });
+    throw err;
+  }
+}));
+
+// ---- Actions sur un compte publicitaire (pause, reprise, budget) ----
+// JAMAIS exécutées directement ici : chaque demande part en attente d'approbation
+// humaine par Discord (voir server/routes/adActions.js pour le lien cliqué qui
+// exécute réellement l'appel à l'API Meta). Écrire dans un compte client sans ce
+// détour serait le genre d'erreur qui dépense du vrai argent à sa place.
+router.get('/client-ad-accounts/:id/campaigns', ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+
+  const { rows } = await db.query('SELECT * FROM client_ad_accounts WHERE id = $1', [id]);
+  const account = rows[0];
+  if (!account) return res.status(404).json({ error: 'not_found' });
+  if (account.status !== 'active') return res.status(409).json({ error: 'revoked' });
+
+  const token = await secretsStore.get(`meta_ads_token:${id}`);
+  if (!token) return res.status(409).json({ error: 'no_token' });
+
+  try {
+    const campaigns = await metaAds.fetchCampaignStructure(account.ad_account_id, token);
+    res.json({ campaigns });
+  } catch (err) {
+    if (err instanceof metaAds.MetaApiError) return res.status(502).json({ error: 'meta_api_error', message: err.message, code: err.code });
+    throw err;
+  }
+}));
+
+router.post('/ad-action-requests', superAdminOnly, ah(async (req, res) => {
+  const clientAdAccountId = idOf(req.body.clientAdAccountId);
+  const actionType = str(req.body.actionType, 32);
+  const entityLevel = str(req.body.entityLevel, 16);
+  const entityId = str(req.body.entityId, 64);
+  const entityName = str(req.body.entityName, 200);
+  const dailyBudgetCents = req.body.dailyBudgetCents != null ? Math.round(Number(req.body.dailyBudgetCents)) : null;
+
+  if (!clientAdAccountId || !entityId) return res.status(400).json({ error: 'missing_fields' });
+  if (!['pause', 'resume', 'set_daily_budget'].includes(actionType)) return res.status(400).json({ error: 'invalid_action_type' });
+  if (!['campaign', 'adset', 'ad'].includes(entityLevel)) return res.status(400).json({ error: 'invalid_entity_level' });
+  if (actionType === 'set_daily_budget' && (!Number.isFinite(dailyBudgetCents) || dailyBudgetCents <= 0)) {
+    return res.status(400).json({ error: 'invalid_budget' });
+  }
+  const account = (await db.query('SELECT id FROM client_ad_accounts WHERE id = $1 AND status = $2', [clientAdAccountId, 'active'])).rows[0];
+  if (!account) return res.status(404).json({ error: 'account_not_found' });
+
+  const payload = actionType === 'set_daily_budget' ? { dailyBudgetCents } : {};
+  const token = crypto.randomBytes(24).toString('hex');
+  const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48h — une action d'argent réel ne doit pas traîner indéfiniment
+
+  const { rows } = await db.query(
+    `INSERT INTO ad_action_requests
+       (client_ad_account_id, action_type, entity_level, entity_id, entity_name, payload, requested_by, decision_token, decision_token_expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [clientAdAccountId, actionType, entityLevel, entityId, entityName, JSON.stringify(payload), String((req.admin && req.admin.aid) || ''), token, expiresAt]
+  );
+  const id = rows[0].id;
+
+  const base = (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const actionLabel = actionType === 'pause' ? 'Mettre en pause' : actionType === 'resume' ? 'Reprendre' : `Changer le budget quotidien à ${(dailyBudgetCents / 100).toFixed(2)} $`;
+  const summary = `${actionLabel}\nCible : ${entityName || entityId} (${entityLevel})`;
+  await discordHitl.sendAdActionApproval(process.env.DISCORD_AD_ACTIONS_WEBHOOK, {
+    summary,
+    approveUrl: `${base}/api/ad-actions/decide/${id}?token=${token}&decision=approve`,
+    rejectUrl: `${base}/api/ad-actions/decide/${id}?token=${token}&decision=reject`,
+  });
+  audit(req, 'ad_action_requested', { id, actionType, entityLevel, entityId });
+  res.status(201).json({ ok: true, id });
+}));
+
+router.get('/ad-action-requests', ah(async (req, res) => {
+  const clientAdAccountId = idOf(req.query.clientAdAccountId);
+  const where = clientAdAccountId ? 'WHERE client_ad_account_id = $1' : '';
+  const { rows } = await db.query(
+    `SELECT id, client_ad_account_id AS "clientAdAccountId", action_type AS "actionType", entity_level AS "entityLevel",
+            entity_name AS "entityName", payload, status, requested_by AS "requestedBy", error_message AS "errorMessage",
+            created_at AS "createdAt", decided_at AS "decidedAt"
+     FROM ad_action_requests ${where} ORDER BY created_at DESC LIMIT 50`,
+    clientAdAccountId ? [clientAdAccountId] : []
+  );
+  res.json(rows);
+}));
+
 // ---- Leads ----
+// Dédoublonnage automatique (voir lib/leadDedup.js) : un même email qui revient
+// n'apparaît plus comme plusieurs fiches séparées — une seule ligne "canonique" par
+// personne, avec chaque passage (occurrence) listé dessous pour garder tout
+// l'historique (chaque message, chaque date, chaque source) sans rien perdre.
 router.get('/leads', ah(async (req, res) => {
-  res.json((await db.query('SELECT * FROM leads ORDER BY created_at DESC')).rows);
+  const canonical = (await db.query('SELECT * FROM leads WHERE duplicate_of_id IS NULL ORDER BY created_at DESC')).rows;
+  const duplicates = (await db.query('SELECT * FROM leads WHERE duplicate_of_id IS NOT NULL ORDER BY created_at ASC')).rows;
+  const occurrencesByCanonicalId = new Map();
+  for (const d of duplicates) {
+    if (!occurrencesByCanonicalId.has(d.duplicate_of_id)) occurrencesByCanonicalId.set(d.duplicate_of_id, []);
+    occurrencesByCanonicalId.get(d.duplicate_of_id).push(d);
+  }
+  const rows = canonical.map(lead => {
+    const occurrences = occurrencesByCanonicalId.get(lead.id) || [];
+    const allTouchpoints = [lead, ...occurrences];
+    const lastSeenAt = allTouchpoints.reduce((latest, t) => (t.created_at > latest ? t.created_at : latest), lead.created_at);
+    return { ...lead, occurrenceCount: allTouchpoints.length, lastSeenAt, history: occurrences };
+  });
+  res.json(rows);
 }));
 
 // ---- Audits (Audit Boomerang submissions) ----
 router.get('/audits', ah(async (req, res) => {
   res.json((await db.query('SELECT * FROM audits ORDER BY created_at DESC')).rows);
+}));
+
+// ---- Agences locataires (isolation multi-tenant Mastra — voir migrations/020_mastra_multitenant.sql,
+// server/mastra/, server/middleware/agencyAuth.js). La clé API en clair n'est RETOURNÉE
+// qu'une seule fois (création ou rotation) — seul son hash SHA-256 est conservé, jamais
+// la clé elle-même (même principe que les mots de passe temporaires ailleurs dans ce projet).
+router.get('/agencies', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT a.id, a.name, a.created_at AS "createdAt", a.last_used_at AS "lastUsedAt", count(c.id) AS "clientCount"
+     FROM agencies a LEFT JOIN clients c ON c.agency_id = a.id
+     GROUP BY a.id ORDER BY a.created_at ASC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/agencies', superAdminOnly, ah(async (req, res) => {
+  const name = str(req.body.name, 120);
+  if (!name) return res.status(400).json({ error: 'missing_fields' });
+  if ((await db.query('SELECT id FROM agencies WHERE name = $1', [name])).rows[0]) {
+    return res.status(409).json({ error: 'name_taken' });
+  }
+  const apiKey = crypto.randomBytes(24).toString('base64url');
+  const { rows } = await db.query(
+    'INSERT INTO agencies (name, api_key_hash) VALUES ($1,$2) RETURNING id',
+    [name, hashKey(apiKey)]
+  );
+  audit(req, 'agency_created', { agencyId: rows[0].id, name });
+  res.status(201).json({ ok: true, id: rows[0].id, apiKey });
+}));
+
+router.post('/agencies/:id/rotate-key', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  if (!(await db.query('SELECT id FROM agencies WHERE id = $1', [id])).rows[0]) {
+    return res.status(404).json({ error: 'not_found' });
+  }
+  const apiKey = crypto.randomBytes(24).toString('base64url');
+  await db.query('UPDATE agencies SET api_key_hash = $2 WHERE id = $1', [id, hashKey(apiKey)]);
+  audit(req, 'agency_key_rotated', { agencyId: id });
+  res.json({ ok: true, apiKey });
 }));
 
 // ---- Clients ----
@@ -71,7 +374,7 @@ router.get('/clients', ah(async (req, res) => {
   res.json(rows);
 }));
 
-router.post('/clients', ah(async (req, res) => {
+router.post('/clients', superAdminOnly, ah(async (req, res) => {
   const b = req.body || {};
   const companyName = str(b.companyName, 120), contactName = str(b.contactName, 80), email = mail(b.email);
   if (!companyName || !contactName || !email || !b.password) return res.status(400).json({ error: 'missing_fields' });
@@ -79,8 +382,18 @@ router.post('/clients', ah(async (req, res) => {
   if (weak) return res.status(400).json({ error: 'weak_password', message: weak });
   if ((await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
 
+  // agency_id est NOT NULL (voir migrations/020_mastra_multitenant.sql) — par défaut
+  // l'agence bootstrap "Zile Group" (elle-même, pas une agence locataire tierce) si
+  // l'admin n'en choisit pas une explicitement dans le formulaire.
+  let agencyId = idOf(b.agencyId);
+  if (!agencyId) {
+    const bootstrap = (await db.query("SELECT id FROM agencies WHERE name = 'Zile Group'")).rows[0];
+    agencyId = bootstrap ? bootstrap.id : null;
+  }
+  if (!agencyId) return res.status(400).json({ error: 'no_agency' });
+
   const clientId = await db.run(async client => {
-    const { rows } = await client.query('INSERT INTO clients (name, status) VALUES ($1, $2) RETURNING id', [companyName, 'active']);
+    const { rows } = await client.query('INSERT INTO clients (name, status, agency_id) VALUES ($1, $2, $3) RETURNING id', [companyName, 'active', agencyId]);
     const id = rows[0].id;
     await client.query(
       'INSERT INTO users (email, password_hash, password_algo, name, client_id, token_version) VALUES ($1,$2,$3,$4,$5,0)',
@@ -94,6 +407,114 @@ router.post('/clients', ah(async (req, res) => {
   res.status(201).json({ ok: true, clientId });
 }));
 
+// ---- Blueprints sectoriels 1-clic (voir lib/sectorBlueprints.js) ----
+// Jusqu'ici il n'existait AUCUNE route pour créer un projet/livrable/rendez-vous de
+// calendrier pour un client, même manuellement (routes/portal.js ne fait que lire) —
+// ceci est la première façon de remplir un portail client fraîchement créé, via un
+// plan de départ standard par secteur plutôt qu'un formulaire vide à remplir à la main.
+router.get('/sector-blueprints', ah(async (req, res) => {
+  res.json(sectorBlueprints.listSectors());
+}));
+
+router.post('/clients/:id/apply-blueprint', superAdminOnly, ah(async (req, res) => {
+  const clientId = idOf(req.params.id);
+  const sector = str(req.body.sector, 40);
+  if (!clientId) return res.status(400).json({ error: 'invalid_client' });
+  const blueprint = sectorBlueprints.getBlueprint(sector);
+  if (!blueprint) return res.status(400).json({ error: 'unknown_sector' });
+  if (!(await db.query('SELECT id FROM clients WHERE id = $1', [clientId])).rows[0]) {
+    return res.status(404).json({ error: 'client_not_found' });
+  }
+
+  const summary = await db.run(async tx => {
+    let projectsCreated = 0, deliverablesCreated = 0;
+    for (const proj of blueprint.projects) {
+      const { rows } = await tx.query(
+        'INSERT INTO projects (client_id, name, branch, status, progress) VALUES ($1,$2,$3,$4,0) RETURNING id',
+        [clientId, proj.name, proj.branch, proj.status]
+      );
+      projectsCreated++;
+      for (const name of proj.deliverables) {
+        await tx.query('INSERT INTO deliverables (project_id, name, status) VALUES ($1,$2,$3)', [rows[0].id, name, 'todo']);
+        deliverablesCreated++;
+      }
+    }
+    for (const item of blueprint.calendarItems) {
+      const date = new Date(Date.now() + item.daysFromNow * 86400000).toISOString().slice(0, 10);
+      await tx.query('INSERT INTO calendar_items (client_id, date, content, status) VALUES ($1,$2,$3,$4)', [clientId, date, item.content, 'scheduled']);
+    }
+    return { projectsCreated, deliverablesCreated, calendarItemsCreated: blueprint.calendarItems.length };
+  });
+
+  audit(req, 'sector_blueprint_applied', { clientId, sector, ...summary });
+  res.status(201).json({ ok: true, ...summary });
+}));
+
+// ---- Risque de désabonnement client (voir lib/churnRisk.js) ----
+// Trois signaux réellement disponibles dans le schéma actuel (facture en retard,
+// aucun projet actif, aucun rendez-vous à venir) — pas un historique de tendance,
+// qui n'existe pas encore pour ces tables. Chaque facteur déclenché est montré à
+// l'admin, pas juste un chiffre opaque.
+router.get('/churn-risk', ah(async (req, res) => {
+  const clients = (await db.query("SELECT id, name FROM clients WHERE status = 'active'")).rows;
+  const rows = await Promise.all(clients.map(async c => {
+    const [invoices, projects, calendarItems, chatbotStatsRows, history] = await Promise.all([
+      db.query('SELECT status, due_date FROM invoices WHERE client_id = $1', [c.id]),
+      db.query('SELECT progress FROM projects WHERE client_id = $1', [c.id]),
+      db.query('SELECT date FROM calendar_items WHERE client_id = $1', [c.id]),
+      db.query('SELECT satisfaction FROM chatbot_stats WHERE client_id = $1', [c.id]),
+      db.query('SELECT score, snapshot_date FROM client_risk_history WHERE client_id = $1 ORDER BY snapshot_date DESC LIMIT 30', [c.id]),
+    ]);
+    const result = churnRisk.computeChurnRisk({
+      invoices: invoices.rows,
+      projects: projects.rows,
+      calendarItems: calendarItems.rows,
+      chatbotStats: chatbotStatsRows.rows[0] || { satisfaction: '—' },
+    });
+    const trend = churnRisk.computeTrend(history.rows);
+    return { id: c.id, name: c.name, ...result, trend, historyDays: history.rows.length };
+  }));
+  rows.sort((a, b) => b.score - a.score);
+  res.json(rows);
+}));
+
+// ---- Brouillons de relance proposés par l'agent Mastra (voir lib/churnScheduler.js,
+// mastra/churnOutreach.mjs) — jamais envoyés automatiquement, juste marqués
+// "envoyé" ou "ignoré" une fois relus/traités à la main par l'admin.
+router.get('/churn-outreach', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT o.id, o.client_id AS "clientId", c.name AS "clientName", o.trigger_score AS "triggerScore",
+            o.draft_message AS "draftMessage", o.status, o.created_at AS "createdAt"
+     FROM client_outreach_log o JOIN clients c ON c.id = o.client_id
+     ORDER BY o.created_at DESC LIMIT 100`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/churn-outreach/:id/mark-sent', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE client_outreach_log SET status = 'sent', decided_at = now() WHERE id = $1 AND status = 'pending_review'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  audit(req, 'churn_outreach_marked_sent', { outreachId: id });
+  res.json({ ok: true });
+}));
+
+router.post('/churn-outreach/:id/dismiss', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE client_outreach_log SET status = 'dismissed', decided_at = now() WHERE id = $1 AND status = 'pending_review'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  audit(req, 'churn_outreach_dismissed', { outreachId: id });
+  res.json({ ok: true });
+}));
+
 // ---- Partners ----
 router.get('/partners', ah(async (req, res) => {
   const partners = (await db.query('SELECT * FROM partners')).rows;
@@ -104,7 +525,7 @@ router.get('/partners', ah(async (req, res) => {
   res.json(rows);
 }));
 
-router.post('/partners', ah(async (req, res) => {
+router.post('/partners', superAdminOnly, ah(async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 80), role = str(b.role, 80), email = mail(b.email);
   if (!name || !email || !b.password || !role) return res.status(400).json({ error: 'missing_fields' });
@@ -126,7 +547,7 @@ router.post('/partners', ah(async (req, res) => {
 }));
 
 // Désactiver / réactiver un partenaire. La désactivation coupe ses sessions immédiatement.
-router.post('/partners/:id/active', ah(async (req, res) => {
+router.post('/partners/:id/active', superAdminOnly, ah(async (req, res) => {
   const p = (await db.query('SELECT * FROM partners WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!p) return res.status(404).json({ error: 'not_found' });
   const active = (req.body || {}).active === true;
@@ -137,7 +558,7 @@ router.post('/partners/:id/active', ah(async (req, res) => {
 }));
 
 // Réinitialiser le mot de passe d'un partenaire (mot de passe temporaire que tu lui transmets).
-router.post('/partners/:id/password', ah(async (req, res) => {
+router.post('/partners/:id/password', superAdminOnly, ah(async (req, res) => {
   const p = (await db.query('SELECT * FROM partners WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!p) return res.status(404).json({ error: 'not_found' });
   const weak = pwProblem((req.body || {}).password, p.email);
@@ -152,15 +573,108 @@ router.post('/partners/:id/password', ah(async (req, res) => {
 
 // ---- Invoices (needed to link a commission to a real invoice) ----
 router.get('/invoices', ah(async (req, res) => {
-  const invoices = (await db.query('SELECT * FROM invoices')).rows;
+  const invoices = (await db.query('SELECT * FROM invoices ORDER BY due_date DESC NULLS LAST')).rows;
   const rows = await Promise.all(invoices.map(async i => {
     const client = (await db.query('SELECT name FROM clients WHERE id = $1', [i.client_id])).rows[0];
-    return { id: i.id, code: i.code, client: client ? client.name : '—', amount: Number(i.amount), currency: i.currency, status: i.status };
+    return {
+      id: i.id, code: i.code, client: client ? client.name : '—', amount: Number(i.amount), currency: i.currency, status: i.status,
+      dueDate: i.due_date,
+      adBudgetUsd: i.ad_budget_usd === null ? null : Number(i.ad_budget_usd),
+      agencyFeeUsd: i.agency_fee_usd === null ? null : Number(i.agency_fee_usd),
+    };
   }));
   res.json(rows);
 }));
 
-router.post('/commissions', ah(async (req, res) => {
+// ---- Grand livre transparent : ventilation budget pub / honoraires agence ----
+// Les deux montants doivent couvrir le total facturé (tolérance 1 centime pour les
+// arrondis) — sinon la "transparence" affichée au client serait fausse par
+// construction. Réservé super_admin : c'est une donnée financière, pas juste de
+// l'affichage.
+router.post('/invoices/:id/breakdown', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  // Contrairement à money() (utilisé ailleurs pour des montants toujours > 0), un
+  // des deux volets PEUT légitimement être nul — ex: un projet 100% honoraires,
+  // sans budget publicitaire géré pour ce client.
+  const nonNegativeMoney = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : null; };
+  const adBudgetUsd = nonNegativeMoney(req.body.adBudgetUsd);
+  const agencyFeeUsd = nonNegativeMoney(req.body.agencyFeeUsd);
+  if (adBudgetUsd === null || agencyFeeUsd === null) return res.status(400).json({ error: 'invalid_amounts' });
+
+  const invoice = (await db.query('SELECT amount FROM invoices WHERE id = $1', [id])).rows[0];
+  if (!invoice) return res.status(404).json({ error: 'not_found' });
+  if (Math.abs(adBudgetUsd + agencyFeeUsd - Number(invoice.amount)) > 0.01) {
+    return res.status(400).json({ error: 'breakdown_mismatch', message: `La somme doit égaler le montant facturé (${invoice.amount}).` });
+  }
+
+  await db.query('UPDATE invoices SET ad_budget_usd = $2, agency_fee_usd = $3 WHERE id = $1', [id, adBudgetUsd, agencyFeeUsd]);
+  audit(req, 'invoice_breakdown_set', { invoiceId: id, adBudgetUsd, agencyFeeUsd });
+  res.json({ ok: true });
+}));
+
+// ---- Export comptable 1-clic (voir lib/accountingExport.js) ----
+// Réservé super_admin : un export en masse de toutes les données financières est
+// plus sensible qu'une simple consultation ligne par ligne (risque d'exfiltration
+// plus élevé), même si c'est techniquement un GET.
+router.get('/accounting-export', superAdminOnly, ah(async (req, res) => {
+  const format = req.query.format === 'json' ? 'json' : 'csv';
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
+
+  const invParams = [];
+  let invWhere = '';
+  if (from) { invParams.push(from); invWhere += ` AND i.due_date >= $${invParams.length}`; }
+  if (to) { invParams.push(to); invWhere += ` AND i.due_date <= $${invParams.length}`; }
+  const invoices = (await db.query(
+    `SELECT i.code, i.amount, i.currency, i.status, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
+            i.ad_budget_usd, i.agency_fee_usd, c.name AS client_name
+     FROM invoices i JOIN clients c ON c.id = i.client_id WHERE 1=1 ${invWhere} ORDER BY i.due_date`,
+    invParams
+  )).rows;
+
+  const commParams = [];
+  let commWhere = '';
+  if (from) { commParams.push(from); commWhere += ` AND i.due_date >= $${commParams.length}`; }
+  if (to) { commParams.push(to); commWhere += ` AND i.due_date <= $${commParams.length}`; }
+  const commissionRows = (await db.query(
+    `SELECT ce.description, ce.payout_status, i.code AS invoice_code, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
+            i.amount AS invoice_amount, i.currency, p.name AS partner_name, p.commission_rate
+     FROM commission_events ce JOIN invoices i ON i.id = ce.invoice_id JOIN partners p ON p.id = ce.partner_id
+     WHERE 1=1 ${commWhere} ORDER BY i.due_date`,
+    commParams
+  )).rows;
+  const commissions = commissionRows.map(c => ({
+    date: c.due_date, description: c.description, payoutStatus: c.payout_status,
+    invoiceCode: c.invoice_code, currency: c.currency, partnerName: c.partner_name,
+    commissionAmount: Math.round(Number(c.invoice_amount) * Number(c.commission_rate) / 100 * 100) / 100,
+  }));
+
+  const aiParams = [];
+  let aiWhere = '';
+  if (from) { aiParams.push(from); aiWhere += ` AND created_at >= $${aiParams.length}`; }
+  if (to) { aiParams.push(to); aiWhere += ` AND created_at <= $${aiParams.length}`; }
+  const aiCostRows = (await db.query(
+    `SELECT to_char(date_trunc('month', created_at), 'YYYY-MM-DD') AS month, agent, model, count(*) AS calls, sum(cost_usd) AS cost_usd
+     FROM ai_spend_log WHERE 1=1 ${aiWhere} GROUP BY date_trunc('month', created_at), agent, model ORDER BY month`,
+    aiParams
+  )).rows;
+  const aiCosts = aiCostRows.map(a => ({ month: a.month, agent: a.agent, model: a.model, calls: a.calls, costUsd: a.cost_usd }));
+
+  const entries = accountingExport.buildLedgerEntries({ invoices, commissions, aiCosts });
+  audit(req, 'accounting_export_generated', { format, from, to, entryCount: entries.length });
+
+  const filename = `export-comptable-${new Date().toISOString().slice(0, 10)}.${format}`;
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  if (format === 'json') {
+    res.json(entries);
+  } else {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.send(accountingExport.toCsv(entries));
+  }
+}));
+
+router.post('/commissions', superAdminOnly, ah(async (req, res) => {
   const b = req.body || {};
   const partnerId = idOf(b.partnerId), invoiceId = idOf(b.invoiceId);
   if (!partnerId || !invoiceId) return res.status(400).json({ error: 'missing_fields' });
@@ -198,7 +712,7 @@ router.get('/commissions', ah(async (req, res) => {
 }));
 
 // Mark a commission as actually paid out (after a real Wise/Payoneer/bank transfer).
-router.post('/commissions/:id/mark-paid', ah(async (req, res) => {
+router.post('/commissions/:id/mark-paid', superAdminOnly, ah(async (req, res) => {
   const ev = (await db.query('SELECT * FROM commission_events WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!ev) return res.status(404).json({ error: 'not_found' });
   if (ev.payout_status === 'paid_out') return res.status(409).json({ error: 'already_paid_out' });
@@ -218,7 +732,7 @@ router.get('/stats', ah(async (req, res) => {
     : { hoursDestroyed: 0, revenueGenerated: 0, errorsAvoided: 0 });
 }));
 
-router.post('/stats', ah(async (req, res) => {
+router.post('/stats', superAdminOnly, ah(async (req, res) => {
   const b = req.body || {};
   const n = v => { const x = Number(v); return Number.isFinite(x) && x >= 0 && x <= 1e9 ? x : 0; }; // ce compteur est PUBLIC sur le site
   await db.query(
@@ -237,7 +751,7 @@ router.get('/videos', ah(async (req, res) => {
 }));
 
 const ALLOWED_VIDEO_STATUSES = ['submitted', 'in_review', 'approved', 'published', 'rejected'];
-router.post('/videos/:id/status', ah(async (req, res) => {
+router.post('/videos/:id/status', superAdminOnly, ah(async (req, res) => {
   const { status } = req.body || {};
   if (!ALLOWED_VIDEO_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid_status' });
   const v = (await db.query('SELECT id FROM videos WHERE id = $1', [idOf(req.params.id)])).rows[0];
@@ -304,7 +818,7 @@ router.get('/creator-gatekeeper/:id', ah(async (req, res) => {
   res.json({ session, messages, application });
 }));
 
-router.post('/creator-applications/:id/approve', ah(async (req, res) => {
+router.post('/creator-applications/:id/approve', superAdminOnly, ah(async (req, res) => {
   const app = (await db.query('SELECT * FROM creator_applications WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!app) return res.status(404).json({ error: 'not_found' });
   if (app.status !== 'en_attente') return res.status(409).json({ error: 'already_processed' });
@@ -335,7 +849,7 @@ router.post('/creator-applications/:id/approve', ah(async (req, res) => {
 // Mise à jour manuelle du statut de la caution (encaissée / remboursée) — même logique
 // honnête que les commissions : ça reflète un vrai virement fait hors-ligne, ça n'en déclenche pas un.
 const DEPOSIT_FLOW = { en_attente: ['recue'], recue: ['remboursee'], remboursee: [] }; // un remboursement suppose une caution reçue
-router.post('/creators/:id/deposit-status', ah(async (req, res) => {
+router.post('/creators/:id/deposit-status', superAdminOnly, ah(async (req, res) => {
   const { status } = req.body || {};
   if (!['en_attente', 'recue', 'remboursee'].includes(status)) return res.status(400).json({ error: 'invalid_status' });
   const partner = (await db.query("SELECT * FROM partners WHERE id = $1 AND type = 'creator'", [idOf(req.params.id)])).rows[0];
@@ -348,7 +862,7 @@ router.post('/creators/:id/deposit-status', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/creator-applications/:id/reject', ah(async (req, res) => {
+router.post('/creator-applications/:id/reject', superAdminOnly, ah(async (req, res) => {
   const app = (await db.query('SELECT * FROM creator_applications WHERE id = $1', [idOf(req.params.id)])).rows[0];
   if (!app) return res.status(404).json({ error: 'not_found' });
   // Avant : on pouvait « refuser » une candidature déjà approuvée, en laissant le compte partenaire actif.
@@ -376,7 +890,7 @@ router.get('/missions', ah(async (req, res) => {
   res.json(rows);
 }));
 
-router.post('/missions', ah(async (req, res) => {
+router.post('/missions', superAdminOnly, ah(async (req, res) => {
   const b = req.body || {};
   const creatorId = idOf(b.creatorId), client = str(b.client, 200), agreedAmount = money(b.agreedAmount);
   if (!creatorId || !client || !b.type || b.agreedAmount == null || b.agreedAmount === '') return res.status(400).json({ error: 'missing_fields' });
@@ -397,7 +911,7 @@ router.post('/missions', ah(async (req, res) => {
 const ALLOWED_MISSION_STATUSES = ['assignee', 'livre', 'valide', 'paye'];
 // Le circuit va dans un seul sens (on peut renvoyer une livraison au créateur). Pas de saut direct vers « payée ».
 const MISSION_FLOW = { assignee: ['livre'], livre: ['valide', 'assignee'], valide: ['paye'], paye: [] };
-router.post('/missions/:id/status', ah(async (req, res) => {
+router.post('/missions/:id/status', superAdminOnly, ah(async (req, res) => {
   const { status } = req.body || {};
   if (!ALLOWED_MISSION_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid_status' });
   const mission = (await db.query('SELECT * FROM missions WHERE id = $1', [idOf(req.params.id)])).rows[0];
@@ -422,6 +936,263 @@ router.post('/missions/:id/status', ah(async (req, res) => {
   });
 
   audit(req, 'mission_status', { id: mission.id, from: mission.status, to: status });
+  res.json({ ok: true });
+}));
+
+// ---- Comptes admin (RBAC) — réservé au super_admin : c'est ici qu'on peut créer
+// un compte 'support' (lecture seule) pour quelqu'un d'autre que toi, sans jamais
+// lui donner les droits d'écriture (clients, partenaires, commissions...).
+router.get('/admins', superAdminOnly, ah(async (req, res) => {
+  const rows = (await db.query('SELECT id, name, email, role FROM admins ORDER BY id')).rows;
+  res.json(rows);
+}));
+
+router.post('/admins', superAdminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const name = str(b.name, 80), email = mail(b.email), role = str(b.role, 20);
+  if (!name || !email || !b.password || !['super_admin', 'support'].includes(role)) {
+    return res.status(400).json({ error: 'missing_fields' });
+  }
+  const weak = pwProblem(b.password, email);
+  if (weak) return res.status(400).json({ error: 'weak_password', message: weak });
+  if ((await db.query('SELECT id FROM admins WHERE email = $1', [email])).rows[0]) return res.status(409).json({ error: 'email_taken' });
+
+  const { rows } = await db.query(
+    `INSERT INTO admins (email, password_hash, password_algo, name, role, token_version) VALUES ($1,$2,'argon2',$3,$4,0) RETURNING id`,
+    [email, await password.hash(b.password), name, role]
+  );
+  audit(req, 'admin_created', { adminId: rows[0].id, role });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+// ---- Coupe-circuit budgétaire (voir lib/budgetGuard.js) ----
+// Seule la portée 'agency'/'default' est réellement exercée aujourd'hui (voir le
+// commentaire dans lib/budgetGuard.js) — scopeType/scopeId acceptés en paramètres
+// pour que l'API soit prête le jour où un agent IA par client existera, sans
+// redesign. Pas de limite configurée (monthlyLimitUsd = null) = pas de coupure,
+// comportement inchangé par rapport à avant cette fonctionnalité.
+router.get('/ai-budget', ah(async (req, res) => {
+  const scopeType = ['agency', 'client'].includes(req.query.scopeType) ? req.query.scopeType : 'agency';
+  const scopeId = str(req.query.scopeId, 100) || 'default';
+  const [monthlyLimitUsd, spentThisMonth, breakdown] = await Promise.all([
+    budgetGuard.getBudget(db, scopeType, scopeId),
+    budgetGuard.getMonthlySpend(db, scopeType, scopeId),
+    db.query(
+      `SELECT agent, model, count(*) AS calls, sum(input_tokens) AS "inputTokens", sum(output_tokens) AS "outputTokens", sum(cost_usd) AS "costUsd"
+       FROM ai_spend_log WHERE scope_type = $1 AND scope_id = $2 AND created_at >= date_trunc('month', now())
+       GROUP BY agent, model ORDER BY sum(cost_usd) DESC`,
+      [scopeType, scopeId]
+    ).then(r => r.rows),
+  ]);
+  res.json({ scopeType, scopeId, monthlyLimitUsd, spentThisMonth, breakdown });
+}));
+
+router.post('/ai-budget', superAdminOnly, ah(async (req, res) => {
+  const scopeType = ['agency', 'client'].includes(req.body.scopeType) ? req.body.scopeType : 'agency';
+  const scopeId = str(req.body.scopeId, 100) || 'default';
+  const limit = Number(req.body.monthlyLimitUsd);
+  if (!Number.isFinite(limit) || limit <= 0) return res.status(400).json({ error: 'invalid_limit' });
+  await db.query(
+    `INSERT INTO ai_budgets (scope_type, scope_id, monthly_limit_usd) VALUES ($1,$2,$3)
+     ON CONFLICT (scope_type, scope_id) DO UPDATE SET monthly_limit_usd = EXCLUDED.monthly_limit_usd, updated_at = now()`,
+    [scopeType, scopeId, limit]
+  );
+  audit(req, 'ai_budget_updated', { scopeType, scopeId, limit });
+  res.json({ ok: true });
+}));
+
+// ---- Dashboard temps réel des conversations IA actives ----
+// "Temps réel" = rafraîchissement automatique côté client (voir admin.js,
+// renderLiveConversations) toutes les quelques secondes, PAS un WebSocket/SSE avec
+// push serveur : en cluster multi-worker (voir cluster.js), un vrai push demanderait
+// soit des sessions collantes (sticky sessions), soit un relais Redis pub/sub entre
+// workers — complexité réelle pour un gain quasi nul sur un tableau de bord interne
+// consulté par un humain (une fraîcheur de quelques secondes suffit largement).
+// "Actif" = dernière activité (updated_at) dans la fenêtre demandée — PAS une vraie
+// présence en ligne (pas de heartbeat/connexion persistante dans cette architecture) :
+// un visiteur qui a fermé l'onglet sans revenir reste "actif" jusqu'à expiration de
+// la fenêtre, comme n'importe quel indicateur basé sur l'activité plutôt que la connexion.
+router.get('/active-conversations', ah(async (req, res) => {
+  const minutes = Math.min(60, Math.max(1, Number(req.query.minutes) || 5));
+  const [nc, gk] = await Promise.all([
+    db.query(
+      `SELECT s.id, s.status, s.message_count AS "messageCount", s.sector, s.pole,
+              s.contact_name AS "contactName", s.updated_at AS "updatedAt",
+              (SELECT content FROM neuro_closer_messages m WHERE m.session_id = s.id ORDER BY m.id DESC LIMIT 1) AS "lastMessage"
+       FROM neuro_closer_sessions s
+       WHERE s.updated_at > now() - ($1 * interval '1 minute')
+       ORDER BY s.updated_at DESC`,
+      [minutes]
+    ),
+    db.query(
+      `SELECT s.id, s.status, s.message_count AS "messageCount", s.updated_at AS "updatedAt",
+              (SELECT content FROM creator_gatekeeper_messages m WHERE m.session_id = s.id ORDER BY m.id DESC LIMIT 1) AS "lastMessage"
+       FROM creator_gatekeeper_sessions s
+       WHERE s.updated_at > now() - ($1 * interval '1 minute') AND s.status != 'completed'
+       ORDER BY s.updated_at DESC`,
+      [minutes]
+    ),
+  ]);
+  const conversations = [
+    ...nc.rows.map(r => ({ agent: 'neuro_closer', ...r, lastMessage: (r.lastMessage || '').slice(0, 160) })),
+    ...gk.rows.map(r => ({ agent: 'gatekeeper', ...r, lastMessage: (r.lastMessage || '').slice(0, 160) })),
+  ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+  res.json({ minutes, conversations });
+}));
+
+// ---- Audit trail des décisions IA (voir migrations/014_ai_decisions.sql) — le
+// "pourquoi" de chaque décision significative des agents (lead capturé, candidature
+// approuvée/refusée/escaladée), fourni par le modèle lui-même. Ouvert aux deux rôles
+// admin (contrairement au journal de sécurité ci-dessous) : comprendre pourquoi un
+// lead ou une candidature a été traité ainsi est une donnée opérationnelle, pas un
+// événement de sécurité.
+router.get('/ai-decisions', ah(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const agent = ['neuro_closer', 'gatekeeper'].includes(req.query.agent) ? req.query.agent : null;
+  const rows = (await db.query(
+    `SELECT id, agent, session_id AS "sessionId", decision, reasoning, details, model, created_at AS "createdAt"
+     FROM ai_decisions ${agent ? 'WHERE agent = $2' : ''} ORDER BY id DESC LIMIT $1`,
+    agent ? [limit, agent] : [limit]
+  )).rows;
+  res.json(rows);
+}));
+
+// ---- Journal d'audit immuable (voir lib/auditChain.js) — réservé au super_admin :
+// ce sont les traces de sécurité (connexions, échecs, actions admin), pas une donnée
+// opérationnelle que l'admin 'support' a besoin de consulter au quotidien.
+router.get('/audit-logs', superAdminOnly, ah(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const rows = (await db.query(
+    'SELECT id, ts, event, ip, actor_type, actor_id, extra FROM audit_logs ORDER BY id DESC LIMIT $1', [limit]
+  )).rows;
+  res.json(rows);
+}));
+
+router.get('/audit-logs/verify', superAdminOnly, ah(async (req, res) => {
+  const result = await auditChain.verifyChain();
+  res.json(result);
+}));
+
+// ---- Créneaux de rendez-vous proposés aux prospects qualifiés par le Neuro-Closer ----
+router.get('/appointment-slots', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT s.id, s.starts_at, s.duration_minutes, s.status, s.booked_at,
+            l.name AS lead_name, l.email AS lead_email
+     FROM appointment_slots s LEFT JOIN leads l ON l.id = s.lead_id
+     ORDER BY s.starts_at ASC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/appointment-slots', superAdminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const startsAt = new Date(b.startsAt);
+  const duration = Number(b.durationMinutes) || 15;
+  if (isNaN(startsAt.getTime()) || startsAt.getTime() < Date.now()) {
+    return res.status(400).json({ error: 'invalid_date', message: 'Date invalide ou dans le passé.' });
+  }
+  if (duration < 5 || duration > 240) return res.status(400).json({ error: 'invalid_duration' });
+  const { rows } = await db.query(
+    'INSERT INTO appointment_slots (starts_at, duration_minutes) VALUES ($1,$2) RETURNING id',
+    [startsAt, duration]
+  );
+  audit(req, 'appointment_slot_created', { slotId: rows[0].id, startsAt: startsAt.toISOString() });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+router.post('/appointment-slots/:id/cancel', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  await db.query("UPDATE appointment_slots SET status = 'cancelled' WHERE id = $1 AND status != 'cancelled'", [id]);
+  audit(req, 'appointment_slot_cancelled', { slotId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Base de connaissances RAG (voir lib/ragIngest.js, lib/embeddings.js) —
+// documents que le Neuro-Closer consulte pour répondre sans improviser. Upload
+// réservé au super_admin (les PDF peuvent contenir des tarifs/infos internes).
+const RAG_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'rag');
+fs.mkdirSync(RAG_UPLOAD_DIR, { recursive: true, mode: 0o750 });
+const ragUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, RAG_UPLOAD_DIR),
+    filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString('hex') + '.pdf'),
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => cb(null, file.mimetype === 'application/pdf'),
+});
+
+// Le type annoncé par le navigateur est falsifiable : on vérifie l'en-tête réel du fichier.
+function isPdfFile(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.alloc(5);
+  const n = fs.readSync(fd, buf, 0, 5, 0);
+  fs.closeSync(fd);
+  return n >= 5 && buf.toString('latin1', 0, 4) === '%PDF';
+}
+
+router.get('/rag-documents', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT d.id, d.title, d.filename, d.created_at, count(c.id) AS chunk_count
+     FROM rag_documents d LEFT JOIN rag_chunks c ON c.document_id = d.id
+     GROUP BY d.id ORDER BY d.created_at DESC`
+  )).rows;
+  res.json({ configured: embeddings.isConfigured(), documents: rows });
+}));
+
+router.post('/rag-documents', superAdminOnly, ragUpload.single('file'), ah(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'missing_file' });
+  const cleanup = () => fs.unlink(req.file.path, () => {});
+
+  if (!isPdfFile(req.file.path)) { cleanup(); return res.status(400).json({ error: 'invalid_file_type', message: 'Le fichier ne ressemble pas à un vrai PDF.' }); }
+  if (!embeddings.isConfigured()) { cleanup(); return res.status(503).json({ error: 'rag_not_configured', message: "VOYAGE_API_KEY n'est pas configurée — voir server/.env.example." }); }
+
+  try {
+    const { PDFParse } = require('pdf-parse');
+    const parser = new PDFParse({ data: fs.readFileSync(req.file.path) });
+    const extracted = await parser.getText();
+    await parser.destroy();
+    const text = extracted.text.replace(/-- \d+ of \d+ --/g, ' ');
+
+    const title = str((req.body || {}).title, 150) || req.file.originalname;
+    const result = await ragIngest.ingestDocument({ title, filename: req.file.filename, uploadedBy: req.admin.aid, text });
+    audit(req, 'rag_document_uploaded', { documentId: result.documentId, chunkCount: result.chunkCount });
+    res.status(201).json({ ok: true, ...result });
+  } catch (err) {
+    cleanup();
+    if (err.code === 'empty_document') return res.status(400).json({ error: 'empty_document', message: "Aucun texte extrait de ce PDF (scanné sans OCR ?)." });
+    throw err;
+  }
+}));
+
+router.delete('/rag-documents/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const doc = (await db.query('SELECT filename FROM rag_documents WHERE id = $1', [id])).rows[0];
+  if (!doc) return res.status(404).json({ error: 'not_found' });
+  await db.query('DELETE FROM rag_documents WHERE id = $1', [id]); // ON DELETE CASCADE vide rag_chunks
+  fs.unlink(path.join(RAG_UPLOAD_DIR, doc.filename), () => {});
+  audit(req, 'rag_document_deleted', { documentId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Journal des requêtes RAG manquées (voir la logique de seuil dans
+// routes/neuroCloser.js, fonction buildRagContext) — ferme la boucle du RAG : dit
+// précisément quelles questions de visiteurs n'ont trouvé aucun document pertinent,
+// donc quoi uploader en priorité.
+router.get('/rag-missed-queries', ah(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const rows = (await db.query(
+    `SELECT id, query, reason, best_score AS "bestScore", created_at AS "createdAt"
+     FROM rag_missed_queries ORDER BY id DESC LIMIT $1`,
+    [limit]
+  )).rows;
+  res.json(rows);
+}));
+
+router.delete('/rag-missed-queries', superAdminOnly, ah(async (req, res) => {
+  await db.query('DELETE FROM rag_missed_queries');
+  audit(req, 'rag_missed_queries_cleared', {});
   res.json({ ok: true });
 }));
 
