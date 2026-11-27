@@ -3,18 +3,21 @@
 ```
 project/
 ├── site/       → Site vitrine public (accueil, /marketing, /automation) — FR/EN/ES
-├── webapp/     → Espace Client (portail) — FR/EN/ES, maintenant branché sur une vraie API
-└── server/     → Backend Node.js/Express + base de données JSON persistante (lowdb, 100% JavaScript, aucune compilation) + génération de PDF
+├── webapp/     → Espace Client (portail) — FR/EN/ES, branché sur une vraie API
+├── admin/      → Espace Admin (tableau de bord interne, chemin discret — voir ADMIN_SECRET_PATH)
+├── partner/    → Espace Partenaire (suivi des commissions)
+├── deploy/     → Config Nginx (load balancer / reverse proxy) + notes CDN
+└── server/     → Backend Node.js/Express + PostgreSQL (Argon2id, migrations SQL) + agents Mastra + génération de PDF
 ```
 
-> **Note :** la base de données utilise désormais **lowdb** (fichier JSON, 100% JavaScript) au lieu de SQLite. `better-sqlite3` nécessitait de compiler du code natif à l'installation, ce qui posait problème avec les versions très récentes de Node (ex : v24). Avec lowdb, `npm install` ne compile plus rien — ça fonctionne avec n'importe quelle version de Node.
+> **Note :** le backend tourne sur **PostgreSQL** (plus de lowdb/JSON — voir la section Déploiement ci-dessous pour l'installation complète). Les mots de passe sont hashés avec **Argon2id**, les sessions sont signées en **JWT**.
 
 ## Nouveauté — Dépôt vidéo (monteurs/partenaires → validation → publication)
 
 - **Où les partenaires envoient leurs vidéos :** onglet "Vidéos" dans `/partner/dashboard.html` — formulaire d'upload (300MB max, formats vidéo courants), avec client, description et plateforme visée.
 - **Où tu supervises :** onglet "Vidéothèque" dans `/admin/dashboard.html` — tu vois toutes les vidéos soumises, tu peux les visionner, et faire avancer leur statut : *Soumis → En révision → Approuvé → Publié* (ou Rejeté).
 - **Important, honnêtement :** ce système gère la **soumission et la validation en interne** — il ne publie **pas automatiquement** sur Instagram/TikTok/Facebook. Une vraie publication automatique nécessite de connecter les vraies API de chaque réseau (Meta Graph API, TikTok API), ce qui demande un compte développeur approuvé par chaque plateforme — une démarche à faire toi-même, comme pour Airtable ou Wise. Pour l'instant, "Publié" veut dire "approuvé et prêt, à publier manuellement ou via l'outil de programmation que tu utilises déjà."
-- Les fichiers vidéo sont stockés localement dans `server/uploads/videos/` — pense à les sauvegarder régulièrement, comme pour `empire.json`.
+- Les fichiers vidéo sont stockés localement dans `server/uploads/videos/` — pense à les sauvegarder régulièrement (ce dossier n'est pas couvert par les sauvegardes `pg_dump` de la base de données).
 
 ## Nouveauté — Espace Admin (le tien, pour tout piloter sans toucher au code)
 
@@ -65,46 +68,80 @@ Les 3 points bloquants de la version précédente sont maintenant résolus :
 
 | Avant | Maintenant |
 |---|---|
-| Données codées en dur dans un objet `MOCK` | Vraie base de données **JSON persistante** (`server/empire.json`, via lowdb — pas de compilation native), lue via une vraie API |
-| Connexion simulée par `localStorage` | Vraie authentification : mot de passe hashé (**bcrypt**) + session sécurisée (**JWT en cookie httpOnly**) |
+| Données codées en dur dans un objet `MOCK` | Vraie base de données **PostgreSQL**, lue via une vraie API |
+| Connexion simulée par `localStorage` | Vraie authentification : mot de passe hashé (**Argon2id**) + session sécurisée (**JWT en cookie httpOnly**) |
 | Bouton "Télécharger PDF" non connecté | Vraie génération de PDF côté serveur (**pdfkit**), téléchargement réel |
 
-## Installation (une seule fois)
+## Installation en local (une seule fois)
 
-Il te faut [Node.js](https://nodejs.org) installé (n'importe quelle version récente convient — v18 à v24+, testé avec succès sur Debian 12 + Node v24).
+Prérequis : [Node.js](https://nodejs.org) (v18+) et [PostgreSQL](https://www.postgresql.org/download/) installés localement, ou l'accès à une base Postgres gérée (Neon, Supabase...).
 
 ```bash
-cd project/server
+cd server
 npm install
+cp .env.example .env
 ```
 
-Aucun outil de compilation (build-essential, Xcode, etc.) n'est nécessaire — toutes les dépendances sont en JavaScript pur.
+Remplis `.env` (voir les commentaires de chaque variable dans le fichier) — au minimum `DATABASE_URL`, `JWT_SECRET` et `VAULT_KEYS` pour démarrer en local. Les autres variables (Anthropic, Voyage, Discord, Redis, Meta Ads...) sont optionnelles : le serveur démarre et fonctionne sans elles, avec juste un avertissement au lancement indiquant la fonctionnalité correspondante désactivée.
 
-Cette commande télécharge les dépendances (Express, lowdb, bcrypt, JWT, pdfkit — aucune n'a besoin de compiler du code natif). Ça peut prendre 1 à 2 minutes.
-
-## Lancer le site + l'espace client
+Crée la base et applique les migrations dans l'ordre (chaque fichier est idempotent dans la mesure du possible, mais l'ordre numérique compte — certaines migrations dépendent des tables créées par les précédentes) :
 
 ```bash
-cd project/server
+createdb zile_group   # ou crée la base depuis le tableau de bord de ton hébergeur cloud
+for f in migrations/*.sql; do
+  echo "→ $f"
+  psql "$DATABASE_URL" -f "$f" || break
+done
+```
+
+**pgvector** (extension PostgreSQL, requise par le RAG documentaire et les agents Mastra — migration `020_mastra_multitenant.sql`) : si `CREATE EXTENSION vector` échoue, installe le paquet système d'abord (`sudo apt install postgresql-16-pgvector`, numéro de version à adapter, ou compile depuis [github.com/pgvector/pgvector](https://github.com/pgvector/pgvector)), puis relance la migration 020. Le reste du serveur fonctionne normalement sans pgvector — seule l'ingestion RAG échoue proprement avec un message explicite.
+
+Importe les données de démonstration (comptes client/partenaire de test) :
+
+```bash
+node migrate-to-postgres.js
+```
+
+## Lancer le serveur
+
+```bash
+cd server
 npm start
 ```
 
 Tu verras dans le terminal :
 ```
-Site vitrine   → http://localhost:3000/
-Espace Client  → http://localhost:3000/app/
+Site vitrine      → http://localhost:3000/
+Espace Client     → http://localhost:3000/app/
+Espace Partenaire → http://localhost:3000/partner/
+Espace Admin      → http://localhost:3000/admin/
 ```
 
-Ouvre ces adresses dans ton navigateur. **Un seul serveur fait tourner le site ET l'espace client** — plus besoin d'ouvrir les fichiers HTML directement.
+**Un seul serveur fait tourner le site, l'espace client, l'espace partenaire ET l'espace admin.**
 
-Au tout premier lancement, le fichier `server/empire.json` est créé automatiquement et rempli avec un compte de démonstration.
+## Déploiement en production
+
+1. **Base de données** : une instance PostgreSQL gérée (Neon, Supabase, RDS...) ou un serveur dédié — colle la chaîne de connexion réelle dans `DATABASE_URL`. Applique les migrations (voir ci-dessus) contre cette base avant le premier démarrage.
+2. **Variables d'environnement critiques à changer** (jamais les valeurs d'exemple) :
+   - `JWT_SECRET` et `VAULT_KEYS` : `openssl rand -hex 32` pour chacune.
+   - `ADMIN_SECRET_PATH` : un chemin aléatoire (`openssl rand -hex 4`) au lieu de `/admin` — pense à reporter la même valeur dans `admin/assets/admin.js` et `site/assets/zile-nav.js` (pas d'étape de build dans ce projet, les deux fichiers doivent être modifiés à la main).
+   - `PUBLIC_BASE_URL` : ton vrai nom de domaine (sinon les liens Discord HITL pointent vers localhost).
+   - `STATS_ADMIN_SECRET` : un secret long et unique.
+3. **HTTPS obligatoire** : termine le TLS en amont du serveur Node (reverse proxy Nginx/Caddy avec Let's Encrypt, ou un hébergeur qui le gère automatiquement). Sans HTTPS, le cookie de session `secure` ne s'active jamais.
+4. **Process manager + scaling multi-cœurs** (optionnel mais recommandé) : `npm run start:cluster` au lieu de `npm start` lance un worker Node par cœur CPU avec redémarrage automatique en cas de crash (voir `server/cluster.js`). Réglable via `WEB_CONCURRENCY` et `PGPOOL_MAX` (voir `.env.example`).
+5. **Nginx devant le(s) worker(s)** : config prête à l'emploi dans [`deploy/nginx.conf`](deploy/nginx.conf) — reverse proxy + health check (`/healthz`) + répartition de charge si tu scales sur plusieurs machines.
+6. **Redis (optionnel, recommandé dès plusieurs workers/machines)** : sans `REDIS_URL`, le cache et le rate limiting tournent en mémoire par processus (cohérent sur une seule machine mono-worker, mais chaque worker/machine aurait sinon ses propres compteurs séparés). Avec `REDIS_URL` défini, cache et anti-abus deviennent partagés automatiquement, sans changement de code.
+7. **CDN (optionnel)** : voir [`deploy/CDN.md`](deploy/CDN.md) pour la mise en place Cloudflare (gratuite, ~10 min) — les en-têtes `Cache-Control` sont déjà corrects côté code, rien à faire d'autre que brancher le DNS.
+8. **Première connexion admin** : `admin@zilegroup.com` / `ChangeMoiVite123` sur `/{ADMIN_SECRET_PATH}/` — **change ce mot de passe immédiatement** (onglet "Sécurité" du tableau de bord).
+9. **Agences Mastra locataires** (optionnel, seulement si tu utilises le RAG/agents multi-agences) : se créent directement depuis l'onglet admin "Agences (Mastra)" — la clé API en clair n'est affichée qu'une seule fois à la création, copie-la immédiatement.
+10. **Sauvegardes régulières** de la base PostgreSQL (`pg_dump`) — c'est désormais la seule source de vérité, il n'y a plus de fichier JSON à sauvegarder.
 
 ## Se connecter à l'espace client (démo)
 
 - **E-mail :** `client@demo.com`
 - **Mot de passe :** `demo123`
 
-Le mot de passe est stocké **hashé** en base (bcrypt) — même en ouvrant `empire.json`, personne ne peut lire le mot de passe en clair. La session utilise un cookie `httpOnly` signé (JWT), invisible et non modifiable depuis le navigateur — ce n'est plus un simple drapeau `localStorage`.
+Le mot de passe est stocké **hashé** en base (Argon2id), jamais en clair. La session utilise un cookie `httpOnly` signé (JWT), `sameSite: strict`, invisible et non modifiable depuis le navigateur.
 
 ## Télécharger une facture en PDF
 
@@ -112,43 +149,17 @@ Dans **Espace Client → Facturation**, clique sur "Télécharger PDF" : un vrai
 
 ## Réinitialiser les données de démo
 
-```bash
-cd project/server
-npm run reset-db
-npm start
-```
+Il n'y a plus de script `reset-db` (ça supprimait le fichier JSON lowdb, qui n'existe plus). Pour repartir sur une base neuve : supprime et recrée la base PostgreSQL, puis rejoue les migrations et l'import de données de démo (voir "Installation en local" ci-dessus) :
 
-Cela supprime `empire.json` ; il sera recréé avec les données de démonstration au prochain démarrage.
+```bash
+dropdb zile_group && createdb zile_group
+for f in server/migrations/*.sql; do psql "$DATABASE_URL" -f "$f" || break; done
+node server/migrate-to-postgres.js
+```
 
 ## Ajouter un vrai client (au-delà de la démo)
 
-Pour l'instant, la création de compte se fait directement en base (pas d'interface d'inscription — volontaire, puisque c'est toi qui crées les comptes clients après signature). Exemple avec un petit script Node :
-
-```js
-// server/create-client.js (à créer si besoin)
-const db = require('./db');
-const bcrypt = require('bcryptjs');
-
-function nextId(collection) {
-  const items = db.get(collection).value();
-  return items.length ? Math.max(...items.map(i => i.id)) + 1 : 1;
-}
-
-const clientId = nextId('clients');
-db.get('clients').push({ id: clientId, name: "Nom de l'entreprise", status: 'active' }).write();
-
-db.get('users').push({
-  id: nextId('users'),
-  email: 'email@client.com',
-  password_hash: bcrypt.hashSync('mot-de-passe-temporaire', 10),
-  name: 'Nom du contact',
-  client_id: clientId,
-}).write();
-
-console.log('Client créé, id =', clientId);
-```
-
-Lance-le avec `node server/create-client.js`.
+Depuis l'**Espace Admin → onglet "Clients"** : formulaire de création (nom, email, mot de passe temporaire, agence) — le client peut se connecter immédiatement sur `/app/`. Aucun script à lancer à la main.
 
 ## Sécurité — ce qui est réel vs ce qui reste à faire avant une vraie mise en ligne
 
@@ -158,7 +169,7 @@ Lance-le avec `node server/create-client.js`.
 - **En-têtes de sécurité (Helmet)** — Content-Security-Policy, protection contre le clickjacking, et autres en-têtes HTTP recommandés par l'OWASP.
 - **Limitation de débit (rate limiting)** — connexion limitée à 8 tentatives/15 min par IP, formulaires publics (contact, audit) limités à 20/heure — bloque le brute-force et le spam automatisé.
 - **Verrouillage de compte** — après 5 tentatives de connexion échouées, le compte se bloque 15 minutes, même depuis une IP différente à chaque essai.
-- **Mots de passe hashés** (bcrypt), jamais stockés en clair.
+- **Mots de passe hashés** (Argon2id), jamais stockés en clair.
 - **Sessions signées (JWT)** dans un cookie `httpOnly`, `sameSite: strict` — inaccessible en JavaScript, protégé contre le vol de session cross-site.
 - **Isolation des données par client** — chaque requête API est filtrée par l'identité de la session, un client ne peut jamais lire les données d'un autre.
 - **Limite de taille des requêtes** (100kb) — bloque les tentatives de saturation par payload surdimensionné.
@@ -168,7 +179,7 @@ Lance-le avec `node server/create-client.js`.
 - **HTTPS obligatoire** — via un reverse proxy (Nginx, Caddy) ou un hébergeur qui le gère automatiquement (Vercel, Render, Railway). Sans HTTPS, le cookie `secure` ne s'activera jamais et tes cookies de session pourraient être interceptés sur un réseau non chiffré.
 - **`JWT_SECRET` et `STATS_ADMIN_SECRET` réels** — génère de longues chaînes aléatoires (`openssl rand -hex 32` dans un terminal), jamais les valeurs d'exemple.
 - **Audit régulier des dépendances** — lance `npm audit` régulièrement une fois en production, et mets à jour les paquets listés comme vulnérables.
-- **Sauvegardes régulières** de `server/empire.json` (ou migration vers une vraie base de données gérée si tu passes à l'échelle).
+- **Sauvegardes régulières** de la base PostgreSQL (`pg_dump`) — voir aussi la section Déploiement plus haut.
 - **Un vrai test d'intrusion** une fois que l'agence gère des données sensibles à plus grande échelle — un freelance en cybersécurité peut auditer ça pour quelques centaines de dollars, largement rentable avant de gérer les données de dizaines de clients.
 
 ## Modifier les textes ou les traductions
@@ -178,7 +189,7 @@ Lance-le avec `node server/create-client.js`.
 
 ## Modifier les données de démonstration
 
-Les données affichées (projets, factures, calendrier, stats du chatbot) viennent maintenant de `server/db.js`, fonction `seed()`. Modifie cette fonction puis lance `npm run reset-db && npm start` pour repartir sur de nouvelles données de test.
+Les données de démonstration viennent de `server/migrate-to-postgres.js`. Modifie ce script puis rejoue-le (voir "Réinitialiser les données de démo" ci-dessus) pour repartir sur de nouvelles données de test.
 
 ## Génération des Fiches de Diagnostic (Pilote Limanet)
 
