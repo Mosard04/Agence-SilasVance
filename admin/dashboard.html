@@ -10,7 +10,9 @@
 <style>
   .form-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:16px; }
   .form-grid .field label{ display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px; }
-  .form-grid .field input, .form-grid .field select{ width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px; }
+  .form-grid .field input, .form-grid .field select, .form-grid .field textarea{ width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px; font-family:inherit; }
+  .form-grid .field textarea{ resize:vertical; min-height:70px; }
+  .form-grid .field.span-2{ grid-column: 1 / -1; }
   .form-msg{ font-size:13px; margin-top:10px; display:none; }
   .form-msg.ok{ color:var(--ok); }
   .form-msg.err{ color:var(--danger); }
@@ -27,9 +29,14 @@
       <div class="nav-item" data-view="agencies"><span class="ico">🏛️</span><span>Agences (Mastra)</span></div>
       <div class="nav-item" data-view="clients"><span class="ico">🏢</span><span>Clients</span></div>
       <div class="nav-item" data-view="churn-risk"><span class="ico">📉</span><span>Risque de désabonnement</span></div>
+      <div class="nav-item" data-view="b2b-prospecting"><span class="ico">📧</span><span>Prospection B2B</span></div>
       <div class="nav-item" data-view="partners"><span class="ico">🤝</span><span>Partenaires</span></div>
+      <div class="nav-item" data-view="freelancers"><span class="ico">📇</span><span>Freelances</span></div>
+      <div class="nav-item" data-view="alliances"><span class="ico">🌐</span><span>Alliances B2B</span></div>
+      <div class="nav-item" data-view="ai-influencers"><span class="ico">🎭</span><span>Influenceurs IA</span></div>
       <div class="nav-item" data-view="commissions"><span class="ico">💰</span><span>Commissions</span></div>
       <div class="nav-item" data-view="invoices"><span class="ico">📒</span><span>Grand livre (factures)</span></div>
+      <div class="nav-item" data-view="subscriptions"><span class="ico">🔁</span><span>Abonnements</span></div>
       <div class="nav-item" data-view="creators"><span class="ico">🪐</span><span>Candidatures Créateurs</span></div>
       <div class="nav-item" data-view="missions"><span class="ico">📋</span><span>Missions</span></div>
       <div class="nav-item" data-view="counters"><span class="ico">📈</span><span>Compteur du site</span></div>
@@ -43,6 +50,7 @@
       <div class="nav-item" data-view="audit-journal"><span class="ico">🧾</span><span>Journal d'audit</span></div>
       <div class="nav-item" data-view="appointments"><span class="ico">📅</span><span>Rendez-vous</span></div>
       <div class="nav-item" data-view="rag"><span class="ico">📚</span><span>Base de connaissances</span></div>
+      <div class="nav-item" data-view="case-studies"><span class="ico">🏆</span><span>Études de cas</span></div>
     </nav>
     <div class="sidebar-footer">
       <div class="account-chip">
@@ -60,9 +68,14 @@
     <section class="view" id="view-agencies"></section>
     <section class="view" id="view-clients"></section>
     <section class="view" id="view-churn-risk"></section>
+    <section class="view" id="view-b2b-prospecting"></section>
     <section class="view" id="view-partners"></section>
+    <section class="view" id="view-freelancers"></section>
+    <section class="view" id="view-alliances"></section>
+    <section class="view" id="view-ai-influencers"></section>
     <section class="view" id="view-commissions"></section>
     <section class="view" id="view-invoices"></section>
+    <section class="view" id="view-subscriptions"></section>
     <section class="view" id="view-creators"></section>
     <section class="view" id="view-missions"></section>
     <section class="view" id="view-counters"></section>
@@ -76,6 +89,7 @@
     <section class="view" id="view-audit-journal"></section>
     <section class="view" id="view-appointments"></section>
     <section class="view" id="view-rag"></section>
+    <section class="view" id="view-case-studies"></section>
   </main>
 </div>
 <script src="assets/admin.js"></script>

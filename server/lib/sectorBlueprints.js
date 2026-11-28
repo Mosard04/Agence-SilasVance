@@ -12,6 +12,12 @@
 // Statuts utilisés = exactement le vocabulaire déjà attendu par l'Espace Client
 // (webapp/assets/app.js, fonction statusBadge) : projets/livrables en 'in_progress'
 // ou 'todo', rendez-vous de calendrier en 'scheduled'.
+//
+// 'branch' limité à 'marketing' | 'automation' sur TOUS les projets, même les 4
+// secteurs moteurs ci-dessous (ONG, banque, télécom, tourisme-événementiel, voir
+// cahier des charges Pilier 1) : ce sont les deux seules valeurs stylées en CSS
+// (webapp/assets/app.js, badge ${p.branch}) — une 3e valeur (ex: 'rp-evenementiel')
+// s'afficherait sans style, pour aucun bénéfice réel.
 const BLUEPRINTS = {
   'e-commerce': {
     label: 'E-commerce',
@@ -140,6 +146,113 @@ const BLUEPRINTS = {
     calendarItems: [
       { daysFromNow: 3, content: 'Appel de lancement — présentation du plan PME B2B' },
       { daysFromNow: 10, content: 'Mise en service du chatbot de qualification' },
+      { daysFromNow: 30, content: 'Bilan du premier mois' },
+    ],
+  },
+  // ---- Les 4 secteurs moteurs du cahier des charges (Pilier 1 : "commencer par
+  // les secteurs moteurs en Haïti" pour générer de la trésorerie rapidement) ----
+  'ong-secteur-public': {
+    label: 'ONG & Secteur public',
+    projects: [
+      {
+        name: 'Communication institutionnelle & production audiovisuelle', branch: 'marketing', status: 'in_progress',
+        deliverables: [
+          'Audit de la communication institutionnelle actuelle',
+          'Plan de contenu pour campagnes de sensibilisation (30 jours)',
+          'Production d\'un spot/capsule vidéo institutionnel',
+          'Trame du rapport annuel',
+        ],
+      },
+      {
+        name: 'Suivi automatisé des bénéficiaires/donateurs', branch: 'automation', status: 'todo',
+        deliverables: [
+          'Audit du processus actuel de suivi des contacts',
+          'Notifications automatiques (email/WhatsApp) aux bénéficiaires/partenaires',
+          'Tableau de bord de suivi des interactions',
+        ],
+      },
+    ],
+    calendarItems: [
+      { daysFromNow: 3, content: 'Appel de lancement — présentation du plan ONG/secteur public' },
+      { daysFromNow: 10, content: 'Première revue de la campagne de sensibilisation' },
+      { daysFromNow: 30, content: 'Bilan du premier mois' },
+    ],
+  },
+  'banque-finance': {
+    label: 'Banque, finance & transferts d\'argent',
+    projects: [
+      {
+        name: 'Acquisition digitale continue', branch: 'marketing', status: 'in_progress',
+        deliverables: [
+          'Audit des comptes publicitaires et de la présence digitale actuels',
+          'Campagnes d\'acquisition Meta/Google en continu',
+          'Rapport de performance à 30 jours',
+        ],
+      },
+      {
+        name: 'Support client automatisé de premier niveau', branch: 'automation', status: 'todo',
+        deliverables: [
+          'Audit du volume et de la nature des demandes clients actuelles',
+          'Chatbot de premier niveau (soldes, taux, agences, transferts)',
+          'Tableau de bord des demandes traitées',
+        ],
+      },
+    ],
+    calendarItems: [
+      { daysFromNow: 3, content: 'Appel de lancement — présentation du plan banque/finance' },
+      { daysFromNow: 10, content: 'Première revue des campagnes d\'acquisition' },
+      { daysFromNow: 30, content: 'Bilan du premier mois' },
+    ],
+  },
+  'telecom-grande-consommation': {
+    label: 'Télécommunications & grande consommation',
+    projects: [
+      {
+        name: 'Activation terrain & réseaux sociaux', branch: 'marketing', status: 'in_progress',
+        deliverables: [
+          'Audit des actions d\'affichage/radio/activation terrain actuelles',
+          'Plan de contenu réseaux sociaux sur 30 jours',
+          'Rapport de performance de l\'activation',
+        ],
+      },
+      {
+        name: 'Service client automatisé à grande échelle', branch: 'automation', status: 'todo',
+        deliverables: [
+          'Audit du volume de demandes clients actuel',
+          'Chatbot WhatsApp de premier niveau (forfaits, points de vente, promotions)',
+          'Tableau de bord des demandes traitées',
+        ],
+      },
+    ],
+    calendarItems: [
+      { daysFromNow: 3, content: 'Appel de lancement — présentation du plan télécom/grande consommation' },
+      { daysFromNow: 7, content: 'Mise en service du chatbot de service client' },
+      { daysFromNow: 30, content: 'Bilan du premier mois' },
+    ],
+  },
+  'tourisme-evenementiel': {
+    label: 'Tourisme & Événementiel',
+    projects: [
+      {
+        name: 'Mise en valeur de l\'offre & promotion d\'événements', branch: 'marketing', status: 'in_progress',
+        deliverables: [
+          'Audit des visuels et réseaux sociaux actuels',
+          'Plan de contenu (séjours, offres, programmation) sur 30 jours',
+          'Campagne de promotion d\'un événement/festival',
+        ],
+      },
+      {
+        name: 'Réservations et billetterie automatisées', branch: 'automation', status: 'todo',
+        deliverables: [
+          'Audit du processus actuel de réservation/billetterie',
+          'Chatbot WhatsApp de réservation + confirmation automatique',
+          'Tableau de bord des réservations traitées',
+        ],
+      },
+    ],
+    calendarItems: [
+      { daysFromNow: 3, content: 'Appel de lancement — présentation du plan tourisme/événementiel' },
+      { daysFromNow: 7, content: 'Mise en service du chatbot de réservation' },
       { daysFromNow: 30, content: 'Bilan du premier mois' },
     ],
   },

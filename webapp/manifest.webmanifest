@@ -1,0 +1,17 @@
+{
+  "name": "Zile Group — Espace Client",
+  "short_name": "Zile Group",
+  "description": "Suivez vos projets, votre calendrier et vos factures en temps réel.",
+  "id": "/app/",
+  "start_url": "/app/index.html",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#12151c",
+  "theme_color": "#12151c",
+  "lang": "fr",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

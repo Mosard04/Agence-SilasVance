@@ -17,6 +17,9 @@ const sectorBlueprints = require('../lib/sectorBlueprints');
 const accountingExport = require('../lib/accountingExport');
 const { hashKey } = require('../middleware/agencyAuth');
 const churnRisk = require('../lib/churnRisk');
+const mailer = require('../lib/mailer');
+const invoiceContracts = require('../lib/invoiceContracts');
+const metaPublishing = require('../lib/metaPublishing');
 const { requireAdminAuth } = require('../middleware/adminAuth');
 const { requireRole } = require('../middleware/rbac');
 const { videoPath } = require('./videos');
@@ -515,6 +518,132 @@ router.post('/churn-outreach/:id/dismiss', superAdminOnly, ah(async (req, res) =
   res.json({ ok: true });
 }));
 
+// ---- Prospection B2B par cold-email (cahier des charges : Pilier 2 "Pôle
+// Digital, Prospection B2B & CRM") — voir lib/b2bProspectingScheduler.js,
+// mastra/b2bProspecting.mjs, lib/mailer.js. Statuts : new -> contacted -> replied
+// -> meeting -> won/lost (transitions manuelles par l'admin, pas de détection
+// automatique de réponse — aucune boîte de réception IMAP branchée).
+const B2B_PROSPECT_STATUSES = ['new', 'contacted', 'replied', 'meeting', 'won', 'lost'];
+
+router.get('/b2b-prospects', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT p.id, p.company_name AS "companyName", p.contact_name AS "contactName", p.email,
+            p.sector, p.country, p.status, p.notes, p.created_at AS "createdAt",
+            (SELECT count(*) FROM b2b_outreach_log o WHERE o.prospect_id = p.id AND o.status = 'sent') AS "emailsSent",
+            (SELECT max(o.sent_at) FROM b2b_outreach_log o WHERE o.prospect_id = p.id AND o.status = 'sent') AS "lastSentAt"
+     FROM b2b_prospects p ORDER BY p.created_at DESC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/b2b-prospects', superAdminOnly, ah(async (req, res) => {
+  const companyName = str(req.body.companyName, 200);
+  const email = mail(req.body.email);
+  if (!companyName || !email) return res.status(400).json({ error: 'missing_fields' });
+  const contactName = str(req.body.contactName, 150);
+  const sector = str(req.body.sector, 100);
+  const country = str(req.body.country, 100);
+  const notes = str(req.body.notes, 2000);
+
+  const { rows: agencyRows } = await db.query("SELECT id FROM agencies WHERE name = 'Zile Group'");
+  if (!agencyRows[0]) return res.status(500).json({ error: 'no_bootstrap_agency' });
+
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO b2b_prospects (agency_id, company_name, contact_name, email, sector, country, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [agencyRows[0].id, companyName, contactName, email, sector, country, notes]
+    );
+    audit(req, 'b2b_prospect_created', { prospectId: rows[0].id, companyName });
+    res.status(201).json({ ok: true, id: rows[0].id });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'email_already_tracked' });
+    throw err;
+  }
+}));
+
+router.patch('/b2b-prospects/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const fields = [];
+  const values = [];
+  if (req.body.status !== undefined) {
+    if (!B2B_PROSPECT_STATUSES.includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+    fields.push(`status = $${fields.length + 1}`); values.push(req.body.status);
+  }
+  if (req.body.notes !== undefined) {
+    fields.push(`notes = $${fields.length + 1}`); values.push(str(req.body.notes, 2000));
+  }
+  if (!fields.length) return res.status(400).json({ error: 'nothing_to_update' });
+  values.push(id);
+  const { rowCount } = await db.query(`UPDATE b2b_prospects SET ${fields.join(', ')} WHERE id = $${values.length}`, values);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'b2b_prospect_updated', { prospectId: id, fields: Object.keys(req.body) });
+  res.json({ ok: true });
+}));
+
+router.delete('/b2b-prospects/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query('DELETE FROM b2b_prospects WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'b2b_prospect_deleted', { prospectId: id });
+  res.json({ ok: true });
+}));
+
+router.get('/b2b-outreach', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT o.id, o.prospect_id AS "prospectId", p.company_name AS "companyName", p.email,
+            o.sequence_step AS "sequenceStep", o.subject, o.draft_body AS "draftBody",
+            o.status, o.error, o.created_at AS "createdAt"
+     FROM b2b_outreach_log o JOIN b2b_prospects p ON p.id = o.prospect_id
+     ORDER BY o.created_at DESC LIMIT 100`
+  )).rows;
+  res.json(rows);
+}));
+
+// Seule route de ce fichier qui ENVOIE réellement quelque chose à un tiers (voir
+// lib/mailer.js) — tout le reste du projet ne fait que proposer des brouillons à
+// copier/coller. Si SMTP_HOST n'est pas configuré, échoue proprement (503) : le
+// brouillon reste visible, l'admin peut toujours copier/coller manuellement.
+router.post('/b2b-outreach/:id/send', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const draft = (await db.query(
+    `SELECT o.id, o.subject, o.draft_body, o.prospect_id, p.email, p.status AS "prospectStatus"
+     FROM b2b_outreach_log o JOIN b2b_prospects p ON p.id = o.prospect_id
+     WHERE o.id = $1 AND o.status = 'pending_review'`,
+    [id]
+  )).rows[0];
+  if (!draft) return res.status(404).json({ error: 'not_found_or_already_decided' });
+
+  if (!mailer.isConfigured()) return res.status(503).json({ error: 'smtp_not_configured' });
+  const result = await mailer.sendEmail({ to: draft.email, subject: draft.subject, text: draft.draft_body });
+  if (!result.sent) {
+    await db.query("UPDATE b2b_outreach_log SET status = 'failed', error = $2, decided_at = now() WHERE id = $1", [id, result.reason]);
+    return res.status(502).json({ error: 'send_failed', reason: result.reason });
+  }
+
+  await db.query("UPDATE b2b_outreach_log SET status = 'sent', sent_at = now(), decided_at = now() WHERE id = $1", [id]);
+  if (draft.prospectStatus === 'new') {
+    await db.query("UPDATE b2b_prospects SET status = 'contacted' WHERE id = $1", [draft.prospect_id]);
+  }
+  audit(req, 'b2b_outreach_sent', { outreachId: id, prospectId: draft.prospect_id });
+  res.json({ ok: true });
+}));
+
+router.post('/b2b-outreach/:id/dismiss', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE b2b_outreach_log SET status = 'dismissed', decided_at = now() WHERE id = $1 AND status = 'pending_review'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  audit(req, 'b2b_outreach_dismissed', { outreachId: id });
+  res.json({ ok: true });
+}));
+
 // ---- Partners ----
 router.get('/partners', ah(async (req, res) => {
   const partners = (await db.query('SELECT * FROM partners')).rows;
@@ -571,6 +700,85 @@ router.post('/partners/:id/password', superAdminOnly, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- Répertoire de freelances par spécialisation (cahier des charges, Pilier 3
+// "Agence-Réseau" : pigistes spécialisés mobilisés à la demande sur des appels
+// d'offres techniques — médical, juridique, tech, traduction... — sans masse
+// salariale fixe). Table séparée de "partners" (voir migrations/025, le
+// commentaire y explique pourquoi) : pas de commission, pas de compte de
+// connexion — juste un carnet d'adresses interne que l'admin consulte.
+const FREELANCER_AVAILABILITY = ['disponible', 'occupe', 'indisponible'];
+const FREELANCER_RATE_UNITS = ['heure', 'jour', 'projet'];
+
+router.get('/freelancers', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT id, name, email, specialization, languages, rate_usd AS "rateUsd", rate_unit AS "rateUnit",
+            availability, notes, status, created_at AS "createdAt"
+     FROM freelancers ORDER BY created_at DESC`
+  )).rows;
+  res.json(rows.map(r => ({ ...r, rateUsd: r.rateUsd === null ? null : Number(r.rateUsd) })));
+}));
+
+router.post('/freelancers', superAdminOnly, ah(async (req, res) => {
+  const name = str(req.body.name, 150);
+  const email = mail(req.body.email);
+  const specialization = str(req.body.specialization, 150);
+  if (!name || !email || !specialization) return res.status(400).json({ error: 'missing_fields' });
+  const languages = str(req.body.languages, 200);
+  const rateUsd = req.body.rateUsd === '' || req.body.rateUsd == null ? null : money(req.body.rateUsd, 1e6);
+  if (req.body.rateUsd !== '' && req.body.rateUsd != null && rateUsd === null) return res.status(400).json({ error: 'invalid_rate' });
+  const rateUnit = FREELANCER_RATE_UNITS.includes(req.body.rateUnit) ? req.body.rateUnit : 'projet';
+  const notes = str(req.body.notes, 2000);
+
+  const { rows: agencyRows } = await db.query("SELECT id FROM agencies WHERE name = 'Zile Group'");
+  if (!agencyRows[0]) return res.status(500).json({ error: 'no_bootstrap_agency' });
+
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO freelancers (agency_id, name, email, specialization, languages, rate_usd, rate_unit, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [agencyRows[0].id, name, email, specialization, languages, rateUsd, rateUnit, notes]
+    );
+    audit(req, 'freelancer_created', { freelancerId: rows[0].id, specialization });
+    res.status(201).json({ ok: true, id: rows[0].id });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'email_already_tracked' });
+    throw err;
+  }
+}));
+
+router.patch('/freelancers/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const fields = [];
+  const values = [];
+  if (req.body.availability !== undefined) {
+    if (!FREELANCER_AVAILABILITY.includes(req.body.availability)) return res.status(400).json({ error: 'invalid_availability' });
+    fields.push(`availability = $${fields.length + 1}`); values.push(req.body.availability);
+  }
+  if (req.body.status !== undefined) {
+    if (!['active', 'inactive'].includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+    fields.push(`status = $${fields.length + 1}`); values.push(req.body.status);
+  }
+  if (req.body.notes !== undefined) {
+    fields.push(`notes = $${fields.length + 1}`); values.push(str(req.body.notes, 2000));
+  }
+  if (!fields.length) return res.status(400).json({ error: 'nothing_to_update' });
+  values.push(id);
+  const { rowCount } = await db.query(`UPDATE freelancers SET ${fields.join(', ')} WHERE id = $${values.length}`, values);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'freelancer_updated', { freelancerId: id, fields: Object.keys(req.body) });
+  res.json({ ok: true });
+}));
+
+router.delete('/freelancers/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query('DELETE FROM freelancers WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'freelancer_deleted', { freelancerId: id });
+  res.json({ ok: true });
+}));
+
 // ---- Invoices (needed to link a commission to a real invoice) ----
 router.get('/invoices', ah(async (req, res) => {
   const invoices = (await db.query('SELECT * FROM invoices ORDER BY due_date DESC NULLS LAST')).rows;
@@ -581,9 +789,415 @@ router.get('/invoices', ah(async (req, res) => {
       dueDate: i.due_date,
       adBudgetUsd: i.ad_budget_usd === null ? null : Number(i.ad_budget_usd),
       agencyFeeUsd: i.agency_fee_usd === null ? null : Number(i.agency_fee_usd),
+      kind: i.kind, depositPct: i.deposit_pct, contractTotalUsd: i.contract_total_usd === null ? null : Number(i.contract_total_usd),
+      linkedInvoiceId: i.linked_invoice_id, paidAt: i.paid_at,
     };
   }));
   res.json(rows);
+}));
+
+// Génère le prochain code "INV-ANNÉE-NNN" en cherchant le plus grand numéro déjà
+// utilisé CETTE année (pas un simple count() — un code supprimé ne doit jamais
+// être réutilisé par une facture différente).
+const nextInvoiceCode = () => invoiceContracts.nextInvoiceCode(db);
+
+// ---- Création d'un nouveau contrat client (cahier des charges, section 5 :
+// "Exiger systématiquement un acompte de 40% à 50% à la signature de chaque
+// contrat") — TOUJOURS une paire de 2 factures liées (acompte + solde), jamais
+// une facture unique : ce n'est pas une option, c'est la seule route qui crée un
+// nouveau contrat. Avant cette route, aucune facture ne pouvait être créée depuis
+// l'admin (uniquement les données de démo).
+router.post('/invoices', superAdminOnly, ah(async (req, res) => {
+  const clientId = idOf(req.body.clientId);
+  if (!clientId) return res.status(400).json({ error: 'invalid_client' });
+  if (!(await db.query('SELECT id FROM clients WHERE id = $1', [clientId])).rows[0]) {
+    return res.status(404).json({ error: 'client_not_found' });
+  }
+  const totalAmount = money(req.body.totalAmount, 1e7);
+  if (!totalAmount) return res.status(400).json({ error: 'invalid_total_amount' });
+  const depositPct = Number(req.body.depositPct);
+  const balanceDueDate = str(req.body.balanceDueDate, 20);
+  if (!balanceDueDate || Number.isNaN(Date.parse(balanceDueDate))) return res.status(400).json({ error: 'invalid_balance_due_date' });
+  const currency = ['USD', 'HTG'].includes(req.body.currency) ? req.body.currency : 'USD';
+
+  let split;
+  try {
+    split = invoiceContracts.computeDepositSplit(totalAmount, depositPct);
+  } catch (err) {
+    return res.status(400).json({ error: err.code || 'invalid_deposit_pct' });
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const depositCode = await nextInvoiceCode();
+  const { rows: depositRows } = await db.query(
+    `INSERT INTO invoices (client_id, code, amount, currency, status, due_date, kind, deposit_pct, contract_total_usd)
+     VALUES ($1,$2,$3,$4,'pending',$5,'deposit',$6,$7) RETURNING id`,
+    [clientId, depositCode, split.depositAmount, currency, today, depositPct, totalAmount]
+  );
+  const depositId = depositRows[0].id;
+
+  const balanceCode = await nextInvoiceCode();
+  const { rows: balanceRows } = await db.query(
+    `INSERT INTO invoices (client_id, code, amount, currency, status, due_date, kind, deposit_pct, contract_total_usd, linked_invoice_id)
+     VALUES ($1,$2,$3,$4,'pending',$5,'balance',$6,$7,$8) RETURNING id`,
+    [clientId, balanceCode, split.balanceAmount, currency, balanceDueDate, depositPct, totalAmount, depositId]
+  );
+  const balanceId = balanceRows[0].id;
+
+  await db.query('UPDATE invoices SET linked_invoice_id = $2 WHERE id = $1', [depositId, balanceId]);
+
+  audit(req, 'invoice_contract_created', { clientId, totalAmount, depositPct, depositId, balanceId });
+  res.status(201).json({
+    ok: true,
+    deposit: { id: depositId, code: depositCode, amount: split.depositAmount },
+    balance: { id: balanceId, code: balanceCode, amount: split.balanceAmount },
+  });
+}));
+
+router.post('/invoices/:id/mark-paid', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE invoices SET status = 'paid', paid_at = now() WHERE id = $1 AND status != 'paid'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_paid' });
+  audit(req, 'invoice_marked_paid', { invoiceId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Abonnements récurrents (cahier des charges, section 1 "Modèle
+// économique" : CRM/automatisation/gestion digitale) — voir
+// lib/subscriptionScheduler.js pour le balayage quotidien qui génère les
+// factures. Table "client_subscriptions", pas "subscriptions" (déjà prise par
+// les abonnements des créateurs du Hub, voir migrations/027).
+const SUBSCRIPTION_CYCLES = ['mensuel', 'trimestriel', 'annuel'];
+
+router.get('/subscriptions', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT s.id, s.client_id AS "clientId", c.name AS "clientName", s.label, s.amount_usd AS "amountUsd",
+            s.currency, s.billing_cycle AS "billingCycle", s.status, s.next_billing_date AS "nextBillingDate",
+            s.started_at AS "startedAt", s.last_invoice_id AS "lastInvoiceId"
+     FROM client_subscriptions s JOIN clients c ON c.id = s.client_id
+     ORDER BY s.started_at DESC`
+  )).rows;
+  res.json(rows.map(r => ({ ...r, amountUsd: Number(r.amountUsd) })));
+}));
+
+router.post('/subscriptions', superAdminOnly, ah(async (req, res) => {
+  const clientId = idOf(req.body.clientId);
+  if (!clientId) return res.status(400).json({ error: 'invalid_client' });
+  if (!(await db.query('SELECT id FROM clients WHERE id = $1', [clientId])).rows[0]) {
+    return res.status(404).json({ error: 'client_not_found' });
+  }
+  const label = str(req.body.label, 150);
+  if (!label) return res.status(400).json({ error: 'missing_label' });
+  const amountUsd = money(req.body.amountUsd, 1e6);
+  if (!amountUsd) return res.status(400).json({ error: 'invalid_amount' });
+  const billingCycle = SUBSCRIPTION_CYCLES.includes(req.body.billingCycle) ? req.body.billingCycle : 'mensuel';
+  const currency = ['USD', 'HTG'].includes(req.body.currency) ? req.body.currency : 'USD';
+  // Premier cycle facturé immédiatement (démarre "aujourd'hui"), pas dans 30 jours —
+  // cohérent avec la logique d'acompte à la signature : le premier paiement récurrent
+  // n'attend pas un cycle complet pour arriver.
+  const { rows } = await db.query(
+    `INSERT INTO client_subscriptions (client_id, label, amount_usd, currency, billing_cycle, next_billing_date)
+     VALUES ($1,$2,$3,$4,$5,CURRENT_DATE) RETURNING id`,
+    [clientId, label, amountUsd, currency, billingCycle]
+  );
+  audit(req, 'subscription_created', { subscriptionId: rows[0].id, clientId, amountUsd, billingCycle });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+router.patch('/subscriptions/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  if (!['active', 'paused', 'cancelled'].includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+  const cancelledAt = req.body.status === 'cancelled' ? ', cancelled_at = now()' : '';
+  const { rowCount } = await db.query(
+    `UPDATE client_subscriptions SET status = $2${cancelledAt} WHERE id = $1`,
+    [id, req.body.status]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'subscription_status_changed', { subscriptionId: id, status: req.body.status });
+  res.json({ ok: true });
+}));
+
+// ---- Alliances B2B ponctuelles avec d'autres agences (cahier des charges,
+// Pilier 3 "Agence-Réseau" : "alliances ponctuelles avec d'autres agences ou
+// studios... pour soumissionner ensemble sur de grands projets
+// multisectoriels") — répertoire d'agences partenaires (alliance_agencies) +
+// suivi des dossiers d'appel d'offres communs (joint_bids), liés en many-to-many
+// (joint_bid_allies) puisqu'un dossier peut nécessiter plusieurs expertises
+// alliées à la fois.
+const ALLIANCE_RELATIONSHIP_STATUSES = ['prospection', 'actif', 'inactif'];
+const JOINT_BID_STATUSES = ['identifie', 'en_preparation', 'soumis', 'gagne', 'perdu'];
+
+router.get('/alliance-agencies', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT id, agency_name AS "agencyName", contact_name AS "contactName", email, country, expertise,
+            relationship_status AS "relationshipStatus", notes, created_at AS "createdAt"
+     FROM alliance_agencies ORDER BY created_at DESC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/alliance-agencies', superAdminOnly, ah(async (req, res) => {
+  const agencyName = str(req.body.agencyName, 200);
+  const email = mail(req.body.email);
+  const expertise = str(req.body.expertise, 200);
+  if (!agencyName || !email || !expertise) return res.status(400).json({ error: 'missing_fields' });
+  const contactName = str(req.body.contactName, 150);
+  const country = str(req.body.country, 100);
+  const notes = str(req.body.notes, 2000);
+
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO alliance_agencies (agency_name, contact_name, email, country, expertise, notes)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [agencyName, contactName, email, country, expertise, notes]
+    );
+    audit(req, 'alliance_agency_created', { allianceAgencyId: rows[0].id, agencyName });
+    res.status(201).json({ ok: true, id: rows[0].id });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'email_already_tracked' });
+    throw err;
+  }
+}));
+
+router.patch('/alliance-agencies/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const fields = [];
+  const values = [];
+  if (req.body.relationshipStatus !== undefined) {
+    if (!ALLIANCE_RELATIONSHIP_STATUSES.includes(req.body.relationshipStatus)) return res.status(400).json({ error: 'invalid_status' });
+    fields.push(`relationship_status = $${fields.length + 1}`); values.push(req.body.relationshipStatus);
+  }
+  if (req.body.notes !== undefined) {
+    fields.push(`notes = $${fields.length + 1}`); values.push(str(req.body.notes, 2000));
+  }
+  if (!fields.length) return res.status(400).json({ error: 'nothing_to_update' });
+  values.push(id);
+  const { rowCount } = await db.query(`UPDATE alliance_agencies SET ${fields.join(', ')} WHERE id = $${values.length}`, values);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'alliance_agency_updated', { allianceAgencyId: id, fields: Object.keys(req.body) });
+  res.json({ ok: true });
+}));
+
+router.delete('/alliance-agencies/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query('DELETE FROM alliance_agencies WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'alliance_agency_deleted', { allianceAgencyId: id });
+  res.json({ ok: true });
+}));
+
+router.get('/joint-bids', ah(async (req, res) => {
+  const bids = (await db.query(
+    `SELECT id, title, sector, client_name AS "clientName", description, deadline, status, created_at AS "createdAt"
+     FROM joint_bids ORDER BY created_at DESC`
+  )).rows;
+  const allies = (await db.query(
+    `SELECT jba.joint_bid_id AS "jointBidId", aa.id, aa.agency_name AS "agencyName"
+     FROM joint_bid_allies jba JOIN alliance_agencies aa ON aa.id = jba.alliance_agency_id`
+  )).rows;
+  res.json(bids.map(b => ({ ...b, allies: allies.filter(a => a.jointBidId === b.id).map(a => ({ id: a.id, agencyName: a.agencyName })) })));
+}));
+
+router.post('/joint-bids', superAdminOnly, ah(async (req, res) => {
+  const title = str(req.body.title, 200);
+  const sector = str(req.body.sector, 150);
+  if (!title || !sector) return res.status(400).json({ error: 'missing_fields' });
+  const clientName = str(req.body.clientName, 200);
+  const description = str(req.body.description, 4000);
+  const deadline = req.body.deadline && !Number.isNaN(Date.parse(req.body.deadline)) ? req.body.deadline : null;
+  const allyIds = Array.isArray(req.body.allyIds) ? req.body.allyIds.map(idOf).filter(Boolean) : [];
+
+  const { rows } = await db.query(
+    `INSERT INTO joint_bids (title, sector, client_name, description, deadline) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [title, sector, clientName, description, deadline]
+  );
+  const bidId = rows[0].id;
+  for (const allyId of allyIds) {
+    await db.query(
+      'INSERT INTO joint_bid_allies (joint_bid_id, alliance_agency_id) SELECT $1,$2 WHERE EXISTS (SELECT 1 FROM alliance_agencies WHERE id = $2)',
+      [bidId, allyId]
+    );
+  }
+  audit(req, 'joint_bid_created', { jointBidId: bidId, sector, allyIds });
+  res.status(201).json({ ok: true, id: bidId });
+}));
+
+router.patch('/joint-bids/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  if (!(await db.query('SELECT id FROM joint_bids WHERE id = $1', [id])).rows[0]) return res.status(404).json({ error: 'not_found' });
+
+  if (req.body.status !== undefined) {
+    if (!JOINT_BID_STATUSES.includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+    await db.query('UPDATE joint_bids SET status = $2 WHERE id = $1', [id, req.body.status]);
+  }
+  if (Array.isArray(req.body.allyIds)) {
+    await db.query('DELETE FROM joint_bid_allies WHERE joint_bid_id = $1', [id]);
+    for (const allyId of req.body.allyIds.map(idOf).filter(Boolean)) {
+      await db.query(
+        'INSERT INTO joint_bid_allies (joint_bid_id, alliance_agency_id) SELECT $1,$2 WHERE EXISTS (SELECT 1 FROM alliance_agencies WHERE id = $2)',
+        [id, allyId]
+      );
+    }
+  }
+  audit(req, 'joint_bid_updated', { jointBidId: id, fields: Object.keys(req.body) });
+  res.json({ ok: true });
+}));
+
+router.delete('/joint-bids/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query('DELETE FROM joint_bids WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'joint_bid_deleted', { jointBidId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Comptes d'influenceurs IA (cahier des charges, Pilier 4 : "gestion à
+// distance de comptes d'influenceurs IA sur les réseaux sociaux... pour toucher
+// une audience mondiale") — voir lib/influencerScheduler.js,
+// mastra/influencerContent.mjs, lib/metaPublishing.js. Seule 'facebook' publie
+// réellement (Graph API, token chiffré via secretsStore/vault — même principe
+// que meta_ads_token, voir plus bas) ; les autres plateformes restent des
+// brouillons à publier manuellement (voir le commentaire détaillé dans
+// migrations/029_ai_influencers.sql pour pourquoi).
+const INFLUENCER_PLATFORMS = ['facebook', 'instagram', 'tiktok', 'linkedin', 'x', 'youtube'];
+
+router.get('/ai-influencers', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT id, name, niche, voice, platform, status, facebook_page_id AS "facebookPageId", created_at AS "createdAt"
+     FROM ai_influencers ORDER BY created_at DESC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/ai-influencers', superAdminOnly, ah(async (req, res) => {
+  const name = str(req.body.name, 150);
+  const niche = str(req.body.niche, 200);
+  if (!name || !niche) return res.status(400).json({ error: 'missing_fields' });
+  if (!INFLUENCER_PLATFORMS.includes(req.body.platform)) return res.status(400).json({ error: 'invalid_platform' });
+  const voice = str(req.body.voice, 1000);
+
+  const { rows } = await db.query(
+    `INSERT INTO ai_influencers (name, niche, voice, platform) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [name, niche, voice, req.body.platform]
+  );
+  audit(req, 'ai_influencer_created', { influencerId: rows[0].id, platform: req.body.platform });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+router.patch('/ai-influencers/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  if (!['active', 'paused'].includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+  const { rowCount } = await db.query('UPDATE ai_influencers SET status = $2 WHERE id = $1', [id, req.body.status]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'ai_influencer_status_changed', { influencerId: id, status: req.body.status });
+  res.json({ ok: true });
+}));
+
+router.delete('/ai-influencers/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  await secretsStore.remove(`influencer_meta_token:${id}`);
+  const { rowCount } = await db.query('DELETE FROM ai_influencers WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'ai_influencer_deleted', { influencerId: id });
+  res.json({ ok: true });
+}));
+
+// Branche la publication Facebook réelle pour cette persona : Page ID + token
+// (jamais stocké en clair, voir lib/secretsStore.js/lib/vault.js). Nécessite
+// côté Meta une Page dont l'admin a les droits + un token "pages_manage_posts"
+// (App Review requis dès que ce n'est pas la propre Page de l'admin) — même
+// parcours que client_ad_accounts, voir server/.env.example.
+router.post('/ai-influencers/:id/meta-token', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const pageId = str(req.body.facebookPageId, 100);
+  const accessToken = str(req.body.accessToken, 500);
+  if (!pageId || !accessToken) return res.status(400).json({ error: 'missing_fields' });
+  if (!(await db.query('SELECT id FROM ai_influencers WHERE id = $1', [id])).rows[0]) return res.status(404).json({ error: 'not_found' });
+
+  await db.query('UPDATE ai_influencers SET facebook_page_id = $2 WHERE id = $1', [id, pageId]);
+  await secretsStore.set(`influencer_meta_token:${id}`, accessToken);
+  audit(req, 'ai_influencer_meta_token_set', { influencerId: id });
+  res.json({ ok: true });
+}));
+
+router.get('/influencer-posts', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT p.id, p.influencer_id AS "influencerId", i.name AS "influencerName", p.platform,
+            p.caption_draft AS "captionDraft", p.status, p.external_post_id AS "externalPostId",
+            p.error, p.created_at AS "createdAt"
+     FROM influencer_posts p JOIN ai_influencers i ON i.id = p.influencer_id
+     ORDER BY p.created_at DESC LIMIT 100`
+  )).rows;
+  res.json(rows);
+}));
+
+// Seule route de cette section qui ENVOIE réellement quelque chose à un tiers
+// (Facebook) — tout le reste ne fait que proposer un brouillon. Si la persona
+// n'a pas de Page Facebook configurée (voir .../meta-token) ou si la plateforme
+// n'est pas 'facebook', échoue proprement : le brouillon reste visible pour
+// publication manuelle, rien ne casse.
+router.post('/influencer-posts/:id/publish', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const post = (await db.query(
+    `SELECT p.*, i.facebook_page_id FROM influencer_posts p JOIN ai_influencers i ON i.id = p.influencer_id
+     WHERE p.id = $1 AND p.status = 'pending_review'`,
+    [id]
+  )).rows[0];
+  if (!post) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  if (post.platform !== 'facebook') return res.status(400).json({ error: 'manual_publish_required', message: 'Seule Facebook publie automatiquement — copie le brouillon pour les autres plateformes.' });
+  if (!post.facebook_page_id) return res.status(503).json({ error: 'meta_not_configured', message: "Aucune Page Facebook/token configuré pour cette persona." });
+
+  const token = await secretsStore.get(`influencer_meta_token:${post.influencer_id}`);
+  if (!token) return res.status(503).json({ error: 'meta_not_configured', message: "Token Facebook introuvable — reconfigure-le." });
+
+  try {
+    const externalPostId = await metaPublishing.postToFacebookPage(post.facebook_page_id, token, post.caption_draft);
+    await db.query("UPDATE influencer_posts SET status = 'published', external_post_id = $2, published_at = now() WHERE id = $1", [id, externalPostId]);
+    audit(req, 'influencer_post_published', { postId: id, externalPostId });
+    res.json({ ok: true, externalPostId });
+  } catch (err) {
+    await db.query("UPDATE influencer_posts SET status = 'failed', error = $2 WHERE id = $1", [id, err.message]);
+    res.status(502).json({ error: 'publish_failed', message: err.message });
+  }
+}));
+
+// Confirmation manuelle après publication à la main (TikTok/Instagram/LinkedIn/X,
+// ou Facebook si l'admin préfère publier lui-même).
+router.post('/influencer-posts/:id/mark-published', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE influencer_posts SET status = 'published', published_at = now() WHERE id = $1 AND status = 'pending_review'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  audit(req, 'influencer_post_marked_published', { postId: id });
+  res.json({ ok: true });
+}));
+
+router.post('/influencer-posts/:id/dismiss', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query(
+    "UPDATE influencer_posts SET status = 'dismissed' WHERE id = $1 AND status = 'pending_review'",
+    [id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found_or_already_decided' });
+  audit(req, 'influencer_post_dismissed', { postId: id });
+  res.json({ ok: true });
 }));
 
 // ---- Grand livre transparent : ventilation budget pub / honoraires agence ----
@@ -1173,6 +1787,139 @@ router.delete('/rag-documents/:id', superAdminOnly, ah(async (req, res) => {
   await db.query('DELETE FROM rag_documents WHERE id = $1', [id]); // ON DELETE CASCADE vide rag_chunks
   fs.unlink(path.join(RAG_UPLOAD_DIR, doc.filename), () => {});
   audit(req, 'rag_document_deleted', { documentId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Bibliothèque d'études de cas (cahier des charges, section 5 : "documenter
+// chaque campagne réussie... pour en faire une étude de cas SERVANT À DÉMARCHER
+// d'autres industries") — une fois publiée, le texte est injecté dans la MÊME
+// base de connaissances que le Neuro-Closer public consulte déjà (rag_documents/
+// rag_chunks, voir lib/ragIngest.js) : ça ne reste pas un classeur mort, l'agent
+// peut vraiment la citer en conversation avec un prospect.
+function caseStudyText(cs) {
+  return `Étude de cas — ${cs.title}\nSecteur : ${cs.sector}\n\nDéfi initial :\n${cs.challenge}\n\nSolution mise en place :\n${cs.solution}\n\nRésultats :\n${cs.results}`;
+}
+
+async function unpublishCaseStudy(cs) {
+  if (cs.rag_document_id) {
+    await db.query('DELETE FROM rag_documents WHERE id = $1', [cs.rag_document_id]); // cascade vide rag_chunks
+  }
+  await db.query('UPDATE case_studies SET published = false, rag_document_id = NULL WHERE id = $1', [cs.id]);
+}
+
+// Lève une erreur avec .code si le RAG n'est pas configuré (même convention que
+// POST /rag-documents) — laissé à l'appelant de traduire en réponse HTTP.
+async function publishCaseStudy(cs, adminId) {
+  if (!embeddings.isConfigured()) {
+    const err = new Error('rag_not_configured');
+    err.code = 'rag_not_configured';
+    throw err;
+  }
+  // Republier = retirer l'ancienne version du RAG d'abord, pour ne jamais laisser
+  // deux versions (une à jour, une obsolète) répondre en même temps à l'agent.
+  if (cs.rag_document_id) {
+    await db.query('DELETE FROM rag_documents WHERE id = $1', [cs.rag_document_id]);
+  }
+  const result = await ragIngest.ingestDocument({
+    title: `Étude de cas : ${cs.title}`,
+    filename: `case-study-${cs.id}.txt`,
+    uploadedBy: adminId,
+    text: caseStudyText(cs),
+  });
+  await db.query('UPDATE case_studies SET published = true, rag_document_id = $2 WHERE id = $1', [cs.id, result.documentId]);
+  return result;
+}
+
+router.get('/case-studies', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT cs.id, cs.client_id AS "clientId", c.name AS "clientName", cs.sector, cs.title, cs.challenge,
+            cs.solution, cs.results, cs.published, cs.rag_document_id AS "ragDocumentId", cs.created_at AS "createdAt"
+     FROM case_studies cs LEFT JOIN clients c ON c.id = cs.client_id
+     ORDER BY cs.created_at DESC`
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/case-studies', superAdminOnly, ah(async (req, res) => {
+  const sector = str(req.body.sector, 150);
+  const title = str(req.body.title, 200);
+  const challenge = str(req.body.challenge, 4000);
+  const solution = str(req.body.solution, 4000);
+  const results = str(req.body.results, 4000);
+  if (!sector || !title || !challenge || !solution || !results) return res.status(400).json({ error: 'missing_fields' });
+  const clientId = idOf(req.body.clientId); // null si absent/invalide — champ optionnel
+
+  const { rows } = await db.query(
+    `INSERT INTO case_studies (client_id, sector, title, challenge, solution, results)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [clientId, sector, title, challenge, solution, results]
+  );
+  audit(req, 'case_study_created', { caseStudyId: rows[0].id, sector });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+router.patch('/case-studies/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const existing = (await db.query('SELECT * FROM case_studies WHERE id = $1', [id])).rows[0];
+  if (!existing) return res.status(404).json({ error: 'not_found' });
+
+  const fields = { sector: 'sector', title: 'title', challenge: 'challenge', solution: 'solution', results: 'results' };
+  const updates = [];
+  const values = [];
+  for (const [bodyKey, col] of Object.entries(fields)) {
+    if (req.body[bodyKey] !== undefined) {
+      const v = str(req.body[bodyKey], col === 'sector' || col === 'title' ? 200 : 4000);
+      if (!v) return res.status(400).json({ error: `invalid_${bodyKey}` });
+      updates.push(`${col} = $${updates.length + 1}`); values.push(v);
+    }
+  }
+  if (!updates.length) return res.status(400).json({ error: 'nothing_to_update' });
+  values.push(id);
+  await db.query(`UPDATE case_studies SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+
+  // Si déjà publiée, republie automatiquement pour que le contenu cherché par
+  // l'agent ne reste jamais en décalage avec ce que l'admin vient de modifier.
+  if (existing.published) {
+    const fresh = (await db.query('SELECT * FROM case_studies WHERE id = $1', [id])).rows[0];
+    try {
+      await publishCaseStudy(fresh, req.admin.aid);
+    } catch (err) {
+      if (err.code === 'rag_not_configured') { /* contenu mis à jour quand même, republication silencieusement sautée */ }
+      else throw err;
+    }
+  }
+  audit(req, 'case_study_updated', { caseStudyId: id, fields: Object.keys(req.body) });
+  res.json({ ok: true });
+}));
+
+router.post('/case-studies/:id/publish', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const cs = (await db.query('SELECT * FROM case_studies WHERE id = $1', [id])).rows[0];
+  if (!cs) return res.status(404).json({ error: 'not_found' });
+
+  const wantPublished = req.body.published === true;
+  try {
+    if (wantPublished) await publishCaseStudy(cs, req.admin.aid);
+    else await unpublishCaseStudy(cs);
+  } catch (err) {
+    if (err.code === 'rag_not_configured') return res.status(503).json({ error: 'rag_not_configured', message: "VOYAGE_API_KEY n'est pas configurée — voir server/.env.example." });
+    if (err.code === 'empty_document') return res.status(400).json({ error: 'empty_document' });
+    throw err;
+  }
+  audit(req, wantPublished ? 'case_study_published' : 'case_study_unpublished', { caseStudyId: id });
+  res.json({ ok: true, published: wantPublished });
+}));
+
+router.delete('/case-studies/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const cs = (await db.query('SELECT * FROM case_studies WHERE id = $1', [id])).rows[0];
+  if (!cs) return res.status(404).json({ error: 'not_found' });
+  if (cs.rag_document_id) await db.query('DELETE FROM rag_documents WHERE id = $1', [cs.rag_document_id]);
+  await db.query('DELETE FROM case_studies WHERE id = $1', [id]);
+  audit(req, 'case_study_deleted', { caseStudyId: id });
   res.json({ ok: true });
 }));
 

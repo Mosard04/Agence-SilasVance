@@ -25,9 +25,18 @@ async function aGet(path) {
   return res.json();
 }
 async function aPost(path, body) {
+  return aSend("POST", path, body);
+}
+async function aPatch(path, body) {
+  return aSend("PATCH", path, body);
+}
+async function aDelete(path) {
+  return aSend("DELETE", path);
+}
+async function aSend(method, path, body) {
   const res = await fetch(`${API}/${ADMIN_PATH}${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
-    body: JSON.stringify(body),
+    method, headers: { "Content-Type": "application/json" }, credentials: "include",
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, data };
@@ -89,9 +98,14 @@ function loadView(view) {
   else if (view === "agencies") renderAgencies();
   else if (view === "clients") renderClients();
   else if (view === "churn-risk") renderChurnRisk();
+  else if (view === "b2b-prospecting") renderB2bProspecting();
   else if (view === "partners") renderPartners();
+  else if (view === "freelancers") renderFreelancers();
+  else if (view === "alliances") renderAlliances();
+  else if (view === "ai-influencers") renderAiInfluencers();
   else if (view === "commissions") renderCommissions();
   else if (view === "invoices") renderInvoicesLedger();
+  else if (view === "subscriptions") renderSubscriptions();
   else if (view === "creators") renderCreatorApplications();
   else if (view === "missions") renderMissions();
   else if (view === "counters") renderCounters();
@@ -105,6 +119,7 @@ function loadView(view) {
   else if (view === "audit-journal") renderAuditJournal();
   else if (view === "appointments") renderAppointments();
   else if (view === "rag") renderRag();
+  else if (view === "case-studies") renderCaseStudies();
 }
 
 async function renderRag() {
@@ -173,6 +188,130 @@ async function renderRag() {
   }
 
   await renderRagMissedQueries();
+}
+
+// Bibliothèque d'études de cas (cahier des charges, section 5 : "documenter
+// chaque campagne réussie... pour en faire une étude de cas servant à démarcher
+// d'autres industries"). Une fois publiée, le texte est injecté dans la même
+// base RAG que l'onglet "Base de connaissances" ci-dessus — visible à l'agent
+// Neuro-Closer public en conversation avec un prospect.
+async function renderCaseStudies() {
+  const el = document.getElementById("view-case-studies");
+  el.innerHTML = `
+    <div class="topbar"><h1>Études de cas</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Documente une campagne réussie pour pouvoir démarcher d'autres secteurs avec une preuve concrète. Une fois "Publiée", l'étude est injectée dans la base de connaissances RAG — l'agent Neuro-Closer peut la citer face à un prospect du même secteur.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;" id="cs-form-title">Ajouter une étude de cas</h3>
+      <input type="hidden" id="cs-edit-id">
+      <div class="form-grid">
+        <div class="field"><label>Titre</label><input id="cs-title" placeholder="ex: +40% de réponses clients pour une banque locale"></div>
+        <div class="field"><label>Secteur</label><input id="cs-sector" placeholder="ex: banque, tourisme, ONG..."></div>
+        <div class="field"><label>Client concerné (optionnel)</label><select id="cs-client"><option value="">— Aucun / anonymisé —</option></select></div>
+        <div class="field span-2"><label>Défi initial</label><textarea id="cs-challenge" placeholder="Quel problème le client avait-il avant l'intervention ?"></textarea></div>
+        <div class="field span-2"><label>Solution mise en place</label><textarea id="cs-solution" placeholder="Qu'a fait l'agence concrètement ?"></textarea></div>
+        <div class="field span-2"><label>Résultats</label><textarea id="cs-results" placeholder="Chiffres réels seulement — jamais inventés."></textarea></div>
+      </div>
+      <button class="btn" id="cs-submit" style="width:auto; padding:11px 22px;">Ajouter</button>
+      <button class="dl-btn" id="cs-cancel-edit" style="margin-left:8px; display:none;">Annuler la modification</button>
+      <p class="form-msg" id="cs-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Titre</th><th>Secteur</th><th>Client</th><th>Statut</th><th></th></tr></thead><tbody id="cs-rows"></tbody></table>
+    </div>
+    <div class="empty" id="cs-empty" style="display:none;">Aucune étude de cas pour l'instant.</div>
+  `;
+
+  const clients = await aGet("/clients");
+  document.getElementById("cs-client").innerHTML += (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+
+  function resetForm() {
+    document.getElementById("cs-edit-id").value = "";
+    ["cs-title", "cs-sector", "cs-challenge", "cs-solution", "cs-results"].forEach(id => document.getElementById(id).value = "");
+    document.getElementById("cs-client").value = "";
+    document.getElementById("cs-form-title").textContent = "Ajouter une étude de cas";
+    document.getElementById("cs-submit").textContent = "Ajouter";
+    document.getElementById("cs-cancel-edit").style.display = "none";
+  }
+
+  document.getElementById("cs-cancel-edit").addEventListener("click", resetForm);
+
+  document.getElementById("cs-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("cs-msg");
+    const editId = document.getElementById("cs-edit-id").value;
+    const payload = {
+      title: document.getElementById("cs-title").value,
+      sector: document.getElementById("cs-sector").value,
+      clientId: document.getElementById("cs-client").value || null,
+      challenge: document.getElementById("cs-challenge").value,
+      solution: document.getElementById("cs-solution").value,
+      results: document.getElementById("cs-results").value,
+    };
+    const { ok, data } = editId ? await aPatch(`/case-studies/${editId}`, payload) : await aPost("/case-studies", payload);
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = editId ? "Étude de cas mise à jour." : "Étude de cas ajoutée (brouillon — publie-la depuis le tableau pour qu'elle devienne citable).";
+      resetForm();
+      loadCaseStudyRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = data.error === "missing_fields" ? "Tous les champs (sauf client) sont requis." : "Erreur — vérifie les champs.";
+    }
+  });
+
+  await loadCaseStudyRows();
+
+  // Délégation d'événements posée UNE fois (survit aux rafraîchissements de
+  // loadCaseStudyRows) : onclick="..." est bloqué par la CSP (script-src-attr 'none').
+  document.getElementById("cs-rows").addEventListener("click", async (e) => {
+    const editBtn = e.target.closest("[data-cs-edit]");
+    const publishBtn = e.target.closest("[data-cs-publish]");
+    const deleteBtn = e.target.closest("[data-cs-delete]");
+    if (editBtn) {
+      const cs = caseStudyCache.find(c => c.id === Number(editBtn.dataset.csEdit));
+      if (!cs) return;
+      document.getElementById("cs-edit-id").value = cs.id;
+      document.getElementById("cs-title").value = cs.title;
+      document.getElementById("cs-sector").value = cs.sector;
+      document.getElementById("cs-client").value = cs.clientId || "";
+      document.getElementById("cs-challenge").value = cs.challenge;
+      document.getElementById("cs-solution").value = cs.solution;
+      document.getElementById("cs-results").value = cs.results;
+      document.getElementById("cs-form-title").textContent = `Modifier : ${cs.title}`;
+      document.getElementById("cs-submit").textContent = "Enregistrer";
+      document.getElementById("cs-cancel-edit").style.display = "inline-block";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (publishBtn) {
+      const nowPublished = publishBtn.dataset.csPublish === "true";
+      const { ok, data } = await aPost(`/case-studies/${publishBtn.dataset.csId}/publish`, { published: !nowPublished });
+      if (ok) loadCaseStudyRows();
+      else alert(data.error === "rag_not_configured" ? "VOYAGE_API_KEY n'est pas configurée (voir server/.env.example) — impossible de publier pour l'instant." : `Erreur : ${data.error || "réessaie."}`);
+    } else if (deleteBtn) {
+      if (!confirm("Supprimer définitivement cette étude de cas ?")) return;
+      await aDelete(`/case-studies/${deleteBtn.dataset.csDelete}`);
+      loadCaseStudyRows();
+    }
+  });
+}
+
+let caseStudyCache = [];
+async function loadCaseStudyRows() {
+  caseStudyCache = (await aGet("/case-studies")) || [];
+  const emptyEl = document.getElementById("cs-empty");
+  if (caseStudyCache.length === 0) { emptyEl.style.display = "block"; document.getElementById("cs-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("cs-rows").innerHTML = caseStudyCache.map(cs => `
+    <tr>
+      <td>${esc(cs.title)}</td>
+      <td>${esc(cs.sector)}</td>
+      <td>${cs.clientName ? esc(cs.clientName) : "—"}</td>
+      <td><span class="badge ${cs.published ? "ok" : ""}">${cs.published ? "Publiée" : "Brouillon"}</span></td>
+      <td style="white-space:nowrap;">
+        <button class="dl-btn" data-cs-edit="${cs.id}">Modifier</button>
+        <button class="dl-btn" style="margin-left:6px;" data-cs-publish="${cs.published}" data-cs-id="${cs.id}">${cs.published ? "Dépublier" : "Publier"}</button>
+        <button class="dl-btn" style="margin-left:6px;" data-cs-delete="${cs.id}">Supprimer</button>
+      </td>
+    </tr>
+  `).join("");
 }
 
 const RAG_MISS_REASON_LABEL = { no_documents: "Aucun document indexé", low_confidence: "Aucun extrait assez pertinent" };
@@ -980,6 +1119,140 @@ async function renderChurnOutreach() {
   `).join("");
 }
 
+// Prospection B2B par cold-email (cahier des charges : Pilier 2 "Pôle Digital,
+// Prospection B2B & CRM"). Une seule fonction qui reconstruit TOUT le contenu de
+// la vue à chaque appel (formulaire + tableau + brouillons) — les délégations
+// d'événements posées à la fin sont donc sur des conteneurs toujours fraîchement
+// créés, jamais de doublon de listener même si cette fonction est rappelée après
+// une action (contrairement à un sous-rendu qui ne rafraîchirait qu'un morceau
+// persistant — voir le commentaire de renderChurnRisk()/renderChurnOutreach()).
+const B2B_STATUS_LABEL = { new: "Nouveau", contacted: "Contacté", replied: "A répondu", meeting: "RDV obtenu", won: "Gagné", lost: "Perdu" };
+const B2B_STATUS_CLASS = { new: "", contacted: "pending", replied: "pending", meeting: "ok", won: "ok", lost: "late" };
+const B2B_OUTREACH_STATUS_LABEL = { pending_review: "À relire", sent: "Envoyé", dismissed: "Ignoré", failed: "Échec d'envoi" };
+const B2B_OUTREACH_STATUS_CLASS = { pending_review: "pending", sent: "ok", dismissed: "", failed: "late" };
+
+async function renderB2bProspecting() {
+  const el = document.getElementById("view-b2b-prospecting");
+  el.innerHTML = `
+    <div class="topbar"><h1>Prospection B2B</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Ajoute une entreprise ciblée ci-dessous — un agent Mastra rédige automatiquement un cold-email (puis des relances espacées de ${4} jours, 3 tentatives max) lors du balayage quotidien. Rien n'est envoyé sans ton clic "Envoyer" sur un brouillon.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Ajouter un prospect</h3>
+      <div class="form-grid">
+        <div class="field"><label>Nom de l'entreprise</label><input id="b2b-company"></div>
+        <div class="field"><label>Nom du contact (optionnel)</label><input id="b2b-contact"></div>
+        <div class="field"><label>Email</label><input id="b2b-email" type="email"></div>
+        <div class="field"><label>Secteur</label><input id="b2b-sector" placeholder="ex: tourisme, banque, ONG..."></div>
+        <div class="field"><label>Pays</label><input id="b2b-country" placeholder="ex: Haïti, États-Unis..."></div>
+        <div class="field"><label>Notes (optionnel)</label><input id="b2b-notes"></div>
+      </div>
+      <button class="btn" id="b2b-submit" style="width:auto; padding:11px 22px;">Ajouter</button>
+      <p class="form-msg" id="b2b-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden; margin-top:18px;">
+      <table><thead><tr><th>Entreprise</th><th>Contact</th><th>Secteur</th><th>Pays</th><th>Statut</th><th>Emails envoyés</th><th></th></tr></thead><tbody id="b2b-rows"></tbody></table>
+    </div>
+    <div class="empty" id="b2b-empty" style="display:none;">Aucun prospect pour l'instant.</div>
+    <div class="card" style="margin-top:18px;">
+      <h3 style="margin-bottom:6px;">Brouillons de cold-email (agent Mastra)</h3>
+      <p class="meta" style="margin-bottom:14px;">Rédigés automatiquement lors du balayage quotidien — relis avant d'envoyer, chaque envoi est réel (SMTP).</p>
+      <div id="b2b-outreach-rows">Chargement…</div>
+    </div>
+  `;
+
+  document.getElementById("b2b-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("b2b-msg");
+    const { ok, data } = await aPost("/b2b-prospects", {
+      companyName: document.getElementById("b2b-company").value,
+      contactName: document.getElementById("b2b-contact").value,
+      email: document.getElementById("b2b-email").value,
+      sector: document.getElementById("b2b-sector").value,
+      country: document.getElementById("b2b-country").value,
+      notes: document.getElementById("b2b-notes").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Prospect ajouté.";
+      renderB2bProspecting();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "email_already_tracked" ? "Cet email est déjà suivi." : "Erreur — vérifie les champs (nom et email requis).";
+    }
+  });
+
+  const prospects = await aGet("/b2b-prospects");
+  if (!prospects || prospects.length === 0) { document.getElementById("b2b-empty").style.display = "block"; }
+  else {
+    document.getElementById("b2b-rows").innerHTML = prospects.map(p => `
+      <tr>
+        <td>${esc(p.companyName)}</td>
+        <td>${esc(p.contactName) || "—"}<br><span class="meta">${esc(p.email)}</span></td>
+        <td>${esc(p.sector) || "—"}</td>
+        <td>${esc(p.country) || "—"}</td>
+        <td>
+          <select data-prospect-status="${p.id}" style="padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:12px;">
+            ${Object.keys(B2B_STATUS_LABEL).map(s => `<option value="${s}" ${s === p.status ? "selected" : ""}>${B2B_STATUS_LABEL[s]}</option>`).join("")}
+          </select>
+        </td>
+        <td>${p.emailsSent}${p.lastSentAt ? `<br><span class="meta">${new Date(p.lastSentAt).toLocaleDateString("fr-FR")}</span>` : ""}</td>
+        <td><button class="dl-btn" data-delete-prospect="${p.id}">Supprimer</button></td>
+      </tr>
+    `).join("");
+  }
+
+  await renderB2bOutreachDrafts();
+
+  document.getElementById("b2b-rows").addEventListener("change", async (e) => {
+    const select = e.target.closest("[data-prospect-status]");
+    if (!select) return;
+    await aPatch(`/b2b-prospects/${select.dataset.prospectStatus}`, { status: select.value });
+  });
+  document.getElementById("b2b-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-delete-prospect]");
+    if (!btn) return;
+    if (!confirm("Supprimer ce prospect ? Son historique de cold-emails sera aussi supprimé.")) return;
+    await aDelete(`/b2b-prospects/${btn.dataset.deleteProspect}`);
+    renderB2bProspecting();
+  });
+  document.getElementById("b2b-outreach-rows").addEventListener("click", async (e) => {
+    const sendBtn = e.target.closest("[data-send-outreach]");
+    const dismissBtn = e.target.closest("[data-dismiss-outreach]");
+    if (sendBtn) {
+      if (!confirm("Envoyer ce cold-email maintenant ? L'envoi est réel et immédiat.")) return;
+      const { ok, data } = await aPost(`/b2b-outreach/${sendBtn.dataset.sendOutreach}/send`, {});
+      if (!ok) alert(data.error === "smtp_not_configured" ? "SMTP non configuré (voir server/.env.example) — copie le texte manuellement pour l'instant." : `Erreur : ${data.error || "réessaie."}`);
+      renderB2bOutreachDrafts();
+    } else if (dismissBtn) {
+      if (!confirm("Ignorer ce brouillon ?")) return;
+      await aPost(`/b2b-outreach/${dismissBtn.dataset.dismissOutreach}/dismiss`, {});
+      renderB2bOutreachDrafts();
+    }
+  });
+}
+
+async function renderB2bOutreachDrafts() {
+  const container = document.getElementById("b2b-outreach-rows");
+  const rows = await aGet("/b2b-outreach");
+  if (!rows || rows.length === 0) { container.innerHTML = `<p class="empty">Aucun brouillon pour l'instant.</p>`; return; }
+
+  container.innerHTML = rows.map(o => `
+    <div style="padding:12px 0; border-bottom:1px solid var(--line);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>${esc(o.companyName)}</strong>
+        <span class="meta">(${o.sequenceStep > 1 ? `relance n°${o.sequenceStep}` : "1er contact"}, ${new Date(o.createdAt).toLocaleDateString("fr-FR")})</span>
+        <span class="badge ${B2B_OUTREACH_STATUS_CLASS[o.status] || ""}">${B2B_OUTREACH_STATUS_LABEL[o.status] || o.status}</span>
+      </div>
+      <p style="font-size:13px; margin-bottom:4px;"><strong>Objet :</strong> ${esc(o.subject)} <span class="meta">→ ${esc(o.email)}</span></p>
+      <p style="font-size:14px; white-space:pre-wrap; margin-bottom:8px;">${esc(o.draftBody)}</p>
+      ${o.error ? `<p class="meta" style="color:var(--danger);">Erreur : ${esc(o.error)}</p>` : ""}
+      ${o.status === "pending_review" ? `
+        <button class="dl-btn" data-send-outreach="${o.id}">Envoyer</button>
+        <button class="dl-btn" style="margin-left:6px;" data-dismiss-outreach="${o.id}">Ignorer</button>
+      ` : ""}
+    </div>
+  `).join("");
+}
+
 async function renderClients() {
   const el = document.getElementById("view-clients");
   el.innerHTML = `
@@ -1091,6 +1364,464 @@ async function renderPartners() {
   }
 }
 
+// Répertoire de freelances par spécialisation (cahier des charges, Pilier 3
+// "Agence-Réseau"). Une seule fonction qui reconstruit TOUTE la vue à chaque
+// appel (formulaire + filtre + tableau) — les délégations d'événements posées à
+// la fin sont donc sur des conteneurs toujours fraîchement créés, jamais de
+// doublon de listener (même principe que renderB2bProspecting()).
+const FREELANCER_AVAILABILITY_LABEL = { disponible: "Disponible", occupe: "Occupé", indisponible: "Indisponible" };
+const FREELANCER_RATE_UNIT_LABEL = { heure: "/heure", jour: "/jour", projet: "/projet" };
+
+async function renderFreelancers() {
+  const el = document.getElementById("view-freelancers");
+  el.innerHTML = `
+    <div class="topbar"><h1>Freelances</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Répertoire de consultants externes mobilisables à la demande pour des appels d'offres techniques (médical, juridique, tech, traduction...) sans les embaucher en interne.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Ajouter un freelance</h3>
+      <div class="form-grid">
+        <div class="field"><label>Nom</label><input id="fl-name"></div>
+        <div class="field"><label>Email</label><input id="fl-email" type="email"></div>
+        <div class="field"><label>Spécialisation</label><input id="fl-spec" placeholder="ex: rédaction médicale, développement web, droit, traduction..."></div>
+        <div class="field"><label>Langues (optionnel)</label><input id="fl-langs" placeholder="ex: créole, français, anglais"></div>
+        <div class="field"><label>Tarif ($, optionnel)</label><input id="fl-rate" type="number" min="0" step="0.01"></div>
+        <div class="field"><label>Unité</label><select id="fl-rate-unit"><option value="projet">Par projet</option><option value="jour">Par jour</option><option value="heure">Par heure</option></select></div>
+        <div class="field"><label>Notes (optionnel)</label><input id="fl-notes" placeholder="portfolio, expérience passée..."></div>
+      </div>
+      <button class="btn" id="fl-submit" style="width:auto; padding:11px 22px;">Ajouter</button>
+      <p class="form-msg" id="fl-msg"></p>
+    </div>
+    <div class="card">
+      <div class="field"><label>Filtrer par spécialisation, langue ou nom</label><input id="fl-filter" placeholder="ex: traduction, créole, Jean..."></div>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Nom</th><th>Spécialisation</th><th>Langues</th><th>Tarif</th><th>Disponibilité</th><th>Statut</th><th></th></tr></thead><tbody id="fl-rows"></tbody></table>
+    </div>
+    <div class="empty" id="fl-empty" style="display:none;">Aucun freelance pour l'instant.</div>
+  `;
+
+  document.getElementById("fl-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("fl-msg");
+    const rateVal = document.getElementById("fl-rate").value;
+    const { ok, data } = await aPost("/freelancers", {
+      name: document.getElementById("fl-name").value,
+      email: document.getElementById("fl-email").value,
+      specialization: document.getElementById("fl-spec").value,
+      languages: document.getElementById("fl-langs").value,
+      rateUsd: rateVal === "" ? null : Number(rateVal),
+      rateUnit: document.getElementById("fl-rate-unit").value,
+      notes: document.getElementById("fl-notes").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Freelance ajouté.";
+      ["fl-name", "fl-email", "fl-spec", "fl-langs", "fl-rate", "fl-notes"].forEach(id => document.getElementById(id).value = "");
+      loadFreelancerRows();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "email_already_tracked" ? "Cet email est déjà dans le répertoire." : "Erreur — vérifie les champs (nom, email et spécialisation requis).";
+    }
+  });
+
+  document.getElementById("fl-filter").addEventListener("input", () => renderFreelancerTable());
+
+  await loadFreelancerRows();
+
+  // Délégation d'événements posée UNE fois sur le conteneur (survit aux
+  // rafraîchissements de loadFreelancerRows) : onclick="..." est bloqué par la
+  // CSP (script-src-attr 'none').
+  document.getElementById("fl-rows").addEventListener("change", async (e) => {
+    const select = e.target.closest("[data-fl-availability]");
+    if (!select) return;
+    await aPatch(`/freelancers/${select.dataset.flAvailability}`, { availability: select.value });
+  });
+  document.getElementById("fl-rows").addEventListener("click", async (e) => {
+    const toggleBtn = e.target.closest("[data-fl-toggle-status]");
+    const deleteBtn = e.target.closest("[data-fl-delete]");
+    if (toggleBtn) {
+      const newStatus = toggleBtn.dataset.flToggleStatus === "active" ? "inactive" : "active";
+      await aPatch(`/freelancers/${toggleBtn.dataset.flId}`, { status: newStatus });
+      loadFreelancerRows();
+    } else if (deleteBtn) {
+      if (!confirm("Retirer ce freelance du répertoire ?")) return;
+      await aDelete(`/freelancers/${deleteBtn.dataset.flDelete}`);
+      loadFreelancerRows();
+    }
+  });
+}
+
+let freelancerCache = [];
+async function loadFreelancerRows() {
+  freelancerCache = (await aGet("/freelancers")) || [];
+  renderFreelancerTable();
+}
+
+function renderFreelancerTable() {
+  const filterVal = (document.getElementById("fl-filter")?.value || "").toLowerCase().trim();
+  const filtered = freelancerCache.filter(f =>
+    !filterVal || [f.name, f.specialization, f.languages].some(v => (v || "").toLowerCase().includes(filterVal))
+  );
+  const emptyEl = document.getElementById("fl-empty");
+  if (filtered.length === 0) { emptyEl.style.display = "block"; document.getElementById("fl-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("fl-rows").innerHTML = filtered.map(f => `
+    <tr>
+      <td>${esc(f.name)}<br><span class="meta">${esc(f.email)}</span></td>
+      <td>${esc(f.specialization)}</td>
+      <td>${esc(f.languages) || "—"}</td>
+      <td>${f.rateUsd !== null ? `$${f.rateUsd.toFixed(2)} ${FREELANCER_RATE_UNIT_LABEL[f.rateUnit]}` : "—"}</td>
+      <td>
+        <select data-fl-availability="${f.id}" style="padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:12px;">
+          ${Object.keys(FREELANCER_AVAILABILITY_LABEL).map(a => `<option value="${a}" ${a === f.availability ? "selected" : ""}>${FREELANCER_AVAILABILITY_LABEL[a]}</option>`).join("")}
+        </select>
+      </td>
+      <td><span class="badge ${f.status === "active" ? "ok" : ""}">${f.status === "active" ? "Actif" : "Inactif"}</span></td>
+      <td style="white-space:nowrap;">
+        <button class="dl-btn" data-fl-toggle-status="${f.status}" data-fl-id="${f.id}">${f.status === "active" ? "Désactiver" : "Réactiver"}</button>
+        <button class="dl-btn" style="margin-left:6px;" data-fl-delete="${f.id}">Retirer</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+// Alliances B2B ponctuelles avec d'autres agences (cahier des charges, Pilier 3
+// "Agence-Réseau" : soumissionner ensemble sur de grands projets
+// multisectoriels). Deux sous-sections dans une seule vue : le répertoire
+// d'agences partenaires, et le suivi des dossiers d'appel d'offres communs
+// (many-to-many — un dossier peut impliquer plusieurs agences alliées).
+const ALLIANCE_STATUS_LABEL = { prospection: "Prospection", actif: "Actif", inactif: "Inactif" };
+const JOINT_BID_STATUS_LABEL = { identifie: "Identifié", en_preparation: "En préparation", soumis: "Soumis", gagne: "Gagné", perdu: "Perdu" };
+
+async function renderAlliances() {
+  const el = document.getElementById("view-alliances");
+  el.innerHTML = `
+    <div class="topbar"><h1>Alliances B2B</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Alliances ponctuelles avec d'autres agences ou studios (en Haïti ou à l'étranger) pour soumissionner ensemble sur de grands projets multisectoriels — sans masse salariale fixe.</p>
+
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Ajouter une agence partenaire</h3>
+      <div class="form-grid">
+        <div class="field"><label>Nom de l'agence</label><input id="aa-name"></div>
+        <div class="field"><label>Contact</label><input id="aa-contact"></div>
+        <div class="field"><label>Email</label><input id="aa-email" type="email"></div>
+        <div class="field"><label>Pays</label><input id="aa-country" placeholder="ex: Haïti, France, États-Unis..."></div>
+        <div class="field"><label>Expertise</label><input id="aa-expertise" placeholder="ex: développement web, énergie, finance complexe..."></div>
+        <div class="field"><label>Notes (optionnel)</label><input id="aa-notes"></div>
+      </div>
+      <button class="btn" id="aa-submit" style="width:auto; padding:11px 22px;">Ajouter</button>
+      <p class="form-msg" id="aa-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Agence</th><th>Contact</th><th>Pays</th><th>Expertise</th><th>Relation</th><th></th></tr></thead><tbody id="aa-rows"></tbody></table>
+    </div>
+    <div class="empty" id="aa-empty" style="display:none;">Aucune agence partenaire pour l'instant.</div>
+
+    <div class="card" style="margin-top:28px;">
+      <h3 style="margin-bottom:14px;">Nouveau dossier d'appel d'offres commun</h3>
+      <div class="form-grid">
+        <div class="field"><label>Titre du projet</label><input id="jb-title" placeholder="ex: Refonte digitale — ministère X"></div>
+        <div class="field"><label>Secteur</label><input id="jb-sector"></div>
+        <div class="field"><label>Client / appel d'offres (optionnel)</label><input id="jb-client"></div>
+        <div class="field"><label>Échéance (optionnel)</label><input id="jb-deadline" type="date"></div>
+        <div class="field span-2"><label>Agences alliées sur ce dossier (Ctrl/Cmd+clic pour en choisir plusieurs)</label><select id="jb-allies" multiple size="4"></select></div>
+        <div class="field span-2"><label>Description</label><textarea id="jb-description" placeholder="Ce que le projet implique, pourquoi une alliance est nécessaire..."></textarea></div>
+      </div>
+      <button class="btn" id="jb-submit" style="width:auto; padding:11px 22px;">Créer le dossier</button>
+      <p class="form-msg" id="jb-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Projet</th><th>Secteur</th><th>Agences alliées</th><th>Échéance</th><th>Statut</th><th></th></tr></thead><tbody id="jb-rows"></tbody></table>
+    </div>
+    <div class="empty" id="jb-empty" style="display:none;">Aucun dossier pour l'instant.</div>
+  `;
+
+  document.getElementById("aa-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("aa-msg");
+    const { ok, data } = await aPost("/alliance-agencies", {
+      agencyName: document.getElementById("aa-name").value,
+      contactName: document.getElementById("aa-contact").value,
+      email: document.getElementById("aa-email").value,
+      country: document.getElementById("aa-country").value,
+      expertise: document.getElementById("aa-expertise").value,
+      notes: document.getElementById("aa-notes").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Agence partenaire ajoutée.";
+      ["aa-name", "aa-contact", "aa-email", "aa-country", "aa-expertise", "aa-notes"].forEach(id => document.getElementById(id).value = "");
+      await loadAllianceAgencyRows();
+      populateJointBidAllyOptions();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "email_already_tracked" ? "Cet email est déjà dans le répertoire." : "Erreur — vérifie les champs (nom, email et expertise requis).";
+    }
+  });
+
+  document.getElementById("jb-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("jb-msg");
+    const allyIds = Array.from(document.getElementById("jb-allies").selectedOptions).map(o => Number(o.value));
+    const { ok, data } = await aPost("/joint-bids", {
+      title: document.getElementById("jb-title").value,
+      sector: document.getElementById("jb-sector").value,
+      clientName: document.getElementById("jb-client").value,
+      deadline: document.getElementById("jb-deadline").value || null,
+      description: document.getElementById("jb-description").value,
+      allyIds,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Dossier créé.";
+      ["jb-title", "jb-sector", "jb-client", "jb-deadline", "jb-description"].forEach(id => document.getElementById(id).value = "");
+      document.getElementById("jb-allies").selectedIndex = -1;
+      loadJointBidRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = "Erreur — vérifie les champs (titre et secteur requis).";
+    }
+  });
+
+  await loadAllianceAgencyRows();
+  populateJointBidAllyOptions();
+  await loadJointBidRows();
+
+  // Délégations d'événements posées UNE fois (survivent aux rafraîchissements
+  // de loadAllianceAgencyRows/loadJointBidRows) : onclick="..." est bloqué par
+  // la CSP (script-src-attr 'none').
+  document.getElementById("aa-rows").addEventListener("change", async (e) => {
+    const select = e.target.closest("[data-aa-status]");
+    if (!select) return;
+    await aPatch(`/alliance-agencies/${select.dataset.aaStatus}`, { relationshipStatus: select.value });
+  });
+  document.getElementById("aa-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-aa-delete]");
+    if (!btn) return;
+    if (!confirm("Retirer cette agence du répertoire d'alliances ?")) return;
+    await aDelete(`/alliance-agencies/${btn.dataset.aaDelete}`);
+    await loadAllianceAgencyRows();
+    populateJointBidAllyOptions();
+  });
+  document.getElementById("jb-rows").addEventListener("change", async (e) => {
+    const select = e.target.closest("[data-jb-status]");
+    if (!select) return;
+    await aPatch(`/joint-bids/${select.dataset.jbStatus}`, { status: select.value });
+  });
+  document.getElementById("jb-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-jb-delete]");
+    if (!btn) return;
+    if (!confirm("Supprimer ce dossier d'appel d'offres ?")) return;
+    await aDelete(`/joint-bids/${btn.dataset.jbDelete}`);
+    loadJointBidRows();
+  });
+}
+
+let allianceAgencyCache = [];
+async function loadAllianceAgencyRows() {
+  allianceAgencyCache = (await aGet("/alliance-agencies")) || [];
+  const emptyEl = document.getElementById("aa-empty");
+  if (allianceAgencyCache.length === 0) { emptyEl.style.display = "block"; document.getElementById("aa-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("aa-rows").innerHTML = allianceAgencyCache.map(a => `
+    <tr>
+      <td>${esc(a.agencyName)}</td>
+      <td>${esc(a.contactName) || "—"}<br><span class="meta">${esc(a.email)}</span></td>
+      <td>${esc(a.country) || "—"}</td>
+      <td>${esc(a.expertise)}</td>
+      <td>
+        <select data-aa-status="${a.id}" style="padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:12px;">
+          ${Object.keys(ALLIANCE_STATUS_LABEL).map(s => `<option value="${s}" ${s === a.relationshipStatus ? "selected" : ""}>${ALLIANCE_STATUS_LABEL[s]}</option>`).join("")}
+        </select>
+      </td>
+      <td><button class="dl-btn" data-aa-delete="${a.id}">Retirer</button></td>
+    </tr>
+  `).join("");
+}
+
+function populateJointBidAllyOptions() {
+  const select = document.getElementById("jb-allies");
+  if (!select) return;
+  select.innerHTML = allianceAgencyCache.map(a => `<option value="${a.id}">${esc(a.agencyName)}</option>`).join("");
+}
+
+async function loadJointBidRows() {
+  const rows = (await aGet("/joint-bids")) || [];
+  const emptyEl = document.getElementById("jb-empty");
+  if (rows.length === 0) { emptyEl.style.display = "block"; document.getElementById("jb-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("jb-rows").innerHTML = rows.map(b => `
+    <tr>
+      <td>${esc(b.title)}${b.clientName ? `<br><span class="meta">${esc(b.clientName)}</span>` : ""}</td>
+      <td>${esc(b.sector)}</td>
+      <td>${b.allies.length ? b.allies.map(a => esc(a.agencyName)).join(", ") : "—"}</td>
+      <td>${b.deadline ? new Date(b.deadline).toLocaleDateString("fr-FR") : "—"}</td>
+      <td>
+        <select data-jb-status="${b.id}" style="padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:12px;">
+          ${Object.keys(JOINT_BID_STATUS_LABEL).map(s => `<option value="${s}" ${s === b.status ? "selected" : ""}>${JOINT_BID_STATUS_LABEL[s]}</option>`).join("")}
+        </select>
+      </td>
+      <td><button class="dl-btn" data-jb-delete="${b.id}">Supprimer</button></td>
+    </tr>
+  `).join("");
+}
+
+// Comptes d'influenceurs IA (cahier des charges, Pilier 4 "Diffusion
+// internationale via IA"). Seule Facebook publie réellement (configurée via
+// "Brancher Facebook" sur une persona) — les autres plateformes restent des
+// brouillons à publier manuellement, voir le texte d'intro affiché à l'admin.
+const INFLUENCER_PLATFORM_LABEL = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", linkedin: "LinkedIn", x: "X", youtube: "YouTube" };
+const INFLUENCER_POST_STATUS_LABEL = { pending_review: "À relire", published: "Publié", dismissed: "Ignoré", failed: "Échec" };
+const INFLUENCER_POST_STATUS_CLASS = { pending_review: "pending", published: "ok", dismissed: "", failed: "late" };
+
+async function renderAiInfluencers() {
+  const el = document.getElementById("view-ai-influencers");
+  el.innerHTML = `
+    <div class="topbar"><h1>Influenceurs IA</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Chaque persona cible UNE plateforme — le style diffère trop d'une plateforme à l'autre pour un seul ton. Un brouillon est rédigé automatiquement chaque jour par persona active. Seule Facebook publie réellement une fois branchée (Page + token) ; les autres restent des brouillons à copier/coller toi-même.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Créer une persona</h3>
+      <div class="form-grid">
+        <div class="field"><label>Nom de la persona</label><input id="ai-name"></div>
+        <div class="field"><label>Plateforme</label>
+          <select id="ai-platform">
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+            <option value="tiktok">TikTok</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="x">X</option>
+            <option value="youtube">YouTube</option>
+          </select>
+        </div>
+        <div class="field span-2"><label>Niche</label><input id="ai-niche" placeholder="ex: marketing digital en Haïti, voyage Caraïbes..."></div>
+        <div class="field span-2"><label>Ton / personnalité (optionnel)</label><textarea id="ai-voice" placeholder="ex: enthousiaste, tutoie sa communauté, utilise des emojis avec parcimonie..."></textarea></div>
+      </div>
+      <button class="btn" id="ai-submit" style="width:auto; padding:11px 22px;">Créer</button>
+      <p class="form-msg" id="ai-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Persona</th><th>Plateforme</th><th>Niche</th><th>Statut</th><th>Facebook branché</th><th></th></tr></thead><tbody id="ai-rows"></tbody></table>
+    </div>
+    <div class="empty" id="ai-empty" style="display:none;">Aucune persona pour l'instant.</div>
+
+    <div class="card" style="margin-top:28px;">
+      <h3 style="margin-bottom:6px;">Brouillons de publication</h3>
+      <p class="meta" style="margin-bottom:14px;">Rédigés automatiquement une fois par jour et par persona active — relis avant de publier ou de marquer comme publié manuellement.</p>
+      <div id="ai-post-rows">Chargement…</div>
+    </div>
+  `;
+
+  document.getElementById("ai-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("ai-msg");
+    const { ok, data } = await aPost("/ai-influencers", {
+      name: document.getElementById("ai-name").value,
+      niche: document.getElementById("ai-niche").value,
+      voice: document.getElementById("ai-voice").value,
+      platform: document.getElementById("ai-platform").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Persona créée — le premier brouillon arrivera lors du prochain balayage quotidien.";
+      ["ai-name", "ai-niche", "ai-voice"].forEach(id => document.getElementById(id).value = "");
+      loadInfluencerRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = "Erreur — vérifie les champs (nom, niche et plateforme requis).";
+    }
+  });
+
+  await loadInfluencerRows();
+  await renderInfluencerPostRows();
+
+  // Délégations d'événements posées UNE fois (survivent aux rafraîchissements
+  // de loadInfluencerRows/renderInfluencerPostRows) : onclick="..." est bloqué
+  // par la CSP (script-src-attr 'none').
+  document.getElementById("ai-rows").addEventListener("click", async (e) => {
+    const toggleBtn = e.target.closest("[data-ai-toggle-status]");
+    const connectBtn = e.target.closest("[data-ai-connect]");
+    const deleteBtn = e.target.closest("[data-ai-delete]");
+    if (toggleBtn) {
+      const newStatus = toggleBtn.dataset.aiToggleStatus === "active" ? "paused" : "active";
+      await aPatch(`/ai-influencers/${toggleBtn.dataset.aiId}`, { status: newStatus });
+      loadInfluencerRows();
+    } else if (connectBtn) {
+      const pageId = prompt("ID de la Page Facebook :");
+      if (!pageId) return;
+      const token = prompt("Token d'accès Page Facebook (permission pages_manage_posts) :");
+      if (!token) return;
+      const { ok, data } = await aPost(`/ai-influencers/${connectBtn.dataset.aiConnect}/meta-token`, { facebookPageId: pageId, accessToken: token });
+      if (ok) { alert("Facebook branché pour cette persona."); loadInfluencerRows(); }
+      else alert(`Erreur : ${data.error || "réessaie."}`);
+    } else if (deleteBtn) {
+      if (!confirm("Supprimer cette persona et tous ses brouillons ?")) return;
+      await aDelete(`/ai-influencers/${deleteBtn.dataset.aiDelete}`);
+      loadInfluencerRows();
+      renderInfluencerPostRows();
+    }
+  });
+
+  document.getElementById("ai-post-rows").addEventListener("click", async (e) => {
+    const publishBtn = e.target.closest("[data-aip-publish]");
+    const markBtn = e.target.closest("[data-aip-mark-published]");
+    const dismissBtn = e.target.closest("[data-aip-dismiss]");
+    if (publishBtn) {
+      if (!confirm("Publier maintenant sur Facebook ? L'envoi est réel et immédiat.")) return;
+      const { ok, data } = await aPost(`/influencer-posts/${publishBtn.dataset.aipPublish}/publish`, {});
+      if (!ok) alert(data.message || `Erreur : ${data.error || "réessaie."}`);
+      renderInfluencerPostRows();
+    } else if (markBtn) {
+      await aPost(`/influencer-posts/${markBtn.dataset.aipMarkPublished}/mark-published`, {});
+      renderInfluencerPostRows();
+    } else if (dismissBtn) {
+      if (!confirm("Ignorer ce brouillon ?")) return;
+      await aPost(`/influencer-posts/${dismissBtn.dataset.aipDismiss}/dismiss`, {});
+      renderInfluencerPostRows();
+    }
+  });
+}
+
+async function loadInfluencerRows() {
+  const rows = (await aGet("/ai-influencers")) || [];
+  const emptyEl = document.getElementById("ai-empty");
+  if (rows.length === 0) { emptyEl.style.display = "block"; document.getElementById("ai-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("ai-rows").innerHTML = rows.map(p => `
+    <tr>
+      <td>${esc(p.name)}</td>
+      <td>${INFLUENCER_PLATFORM_LABEL[p.platform]}</td>
+      <td>${esc(p.niche)}</td>
+      <td><span class="badge ${p.status === "active" ? "ok" : ""}">${p.status === "active" ? "Active" : "En pause"}</span></td>
+      <td>${p.platform === "facebook" ? (p.facebookPageId ? `<span class="badge ok">Branché</span>` : `<button class="dl-btn" data-ai-connect="${p.id}">Brancher Facebook</button>`) : "—"}</td>
+      <td style="white-space:nowrap;">
+        <button class="dl-btn" data-ai-toggle-status="${p.status}" data-ai-id="${p.id}">${p.status === "active" ? "Mettre en pause" : "Réactiver"}</button>
+        <button class="dl-btn" style="margin-left:6px;" data-ai-delete="${p.id}">Supprimer</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function renderInfluencerPostRows() {
+  const container = document.getElementById("ai-post-rows");
+  const rows = (await aGet("/influencer-posts")) || [];
+  if (rows.length === 0) { container.innerHTML = `<p class="empty">Aucun brouillon pour l'instant.</p>`; return; }
+
+  container.innerHTML = rows.map(p => `
+    <div style="padding:12px 0; border-bottom:1px solid var(--line);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>${esc(p.influencerName)}</strong>
+        <span class="meta">(${INFLUENCER_PLATFORM_LABEL[p.platform]}, ${new Date(p.createdAt).toLocaleDateString("fr-FR")})</span>
+        <span class="badge ${INFLUENCER_POST_STATUS_CLASS[p.status] || ""}">${INFLUENCER_POST_STATUS_LABEL[p.status] || p.status}</span>
+      </div>
+      <p style="font-size:14px; white-space:pre-wrap; margin-bottom:8px;">${esc(p.captionDraft)}</p>
+      ${p.error ? `<p class="meta" style="color:var(--danger);">Erreur : ${esc(p.error)}</p>` : ""}
+      ${p.status === "pending_review" ? `
+        ${p.platform === "facebook" ? `<button class="dl-btn" data-aip-publish="${p.id}">Publier sur Facebook</button>` : ""}
+        <button class="dl-btn" style="margin-left:6px;" data-aip-mark-published="${p.id}">Marquer comme publié (manuel)</button>
+        <button class="dl-btn" style="margin-left:6px;" data-aip-dismiss="${p.id}">Ignorer</button>
+      ` : ""}
+    </div>
+  `).join("");
+}
+
 async function renderCommissions() {
   const el = document.getElementById("view-commissions");
   el.innerHTML = `
@@ -1152,6 +1883,7 @@ async function markPaid(id) {
 
 const INVOICE_STATUS_LABEL = { paid: "Payée", pending: "En attente", late: "En retard" };
 const INVOICE_STATUS_CLASS = { paid: "ok", pending: "pending", late: "late" };
+const INVOICE_KIND_LABEL = { deposit: "Acompte", balance: "Solde", full: "Facture", subscription: "Abonnement" };
 
 function updateAccountingExportLinks() {
   const from = document.getElementById("exp-from").value;
@@ -1172,6 +1904,18 @@ async function renderInvoicesLedger() {
     <div class="topbar"><h1>Grand livre (factures)</h1></div>
     <p class="meta" style="margin-bottom:18px;">Pour chaque facture, ventile le montant entre budget publicitaire (reversé tel quel aux plateformes pub pour le client) et honoraires agence (la gestion Zile Group) — visible directement dans l'Espace Client, pas seulement en interne.</p>
     <div class="card">
+      <h3 style="margin-bottom:6px;">Nouveau contrat (acompte + solde)</h3>
+      <p class="meta" style="margin-bottom:14px;">Règle de l'agence : chaque contrat exige un acompte de 40 à 50% à la signature — ceci crée toujours DEUX factures liées (acompte immédiat + solde à l'échéance choisie), jamais une seule.</p>
+      <div class="form-grid">
+        <div class="field"><label>Client</label><select id="ct-client"></select></div>
+        <div class="field"><label>Montant total du contrat ($)</label><input id="ct-total" type="number" min="1" step="0.01"></div>
+        <div class="field"><label>Pourcentage d'acompte (40 à 50%)</label><input id="ct-pct" type="number" min="40" max="50" value="40"></div>
+        <div class="field"><label>Échéance du solde</label><input id="ct-due" type="date"></div>
+      </div>
+      <button class="btn" id="ct-submit" style="width:auto; padding:11px 22px;">Créer le contrat</button>
+      <p class="form-msg" id="ct-msg"></p>
+    </div>
+    <div class="card">
       <h3 style="margin-bottom:6px;">Export comptable 1-clic</h3>
       <p class="meta" style="margin-bottom:14px;">Factures (ventilées honoraires/budget pub), commissions partenaires et coûts d'API Claude, normalisés en un seul journal comptable. Laisse les dates vides pour tout exporter.</p>
       <div class="form-grid">
@@ -1182,7 +1926,7 @@ async function renderInvoicesLedger() {
       <a class="btn" id="exp-json" style="display:inline-block; width:auto; padding:11px 22px; text-decoration:none; text-align:center; margin-left:10px; background:var(--surface-2); color:inherit;" download>Télécharger JSON</a>
     </div>
     <div class="card" style="padding:0; overflow:hidden;">
-      <table><thead><tr><th>Facture</th><th>Client</th><th>Montant</th><th>Statut</th><th>Budget pub</th><th>Honoraires</th><th></th></tr></thead><tbody id="inv-rows"></tbody></table>
+      <table><thead><tr><th>Facture</th><th>Type</th><th>Client</th><th>Montant</th><th>Statut</th><th>Budget pub</th><th>Honoraires</th><th></th></tr></thead><tbody id="inv-rows"></tbody></table>
     </div>
     <div class="empty" id="inv-empty" style="display:none;">Aucune facture pour l'instant.</div>
   `;
@@ -1190,21 +1934,53 @@ async function renderInvoicesLedger() {
   document.getElementById("exp-from").addEventListener("change", updateAccountingExportLinks);
   document.getElementById("exp-to").addEventListener("change", updateAccountingExportLinks);
 
-  const rows = await aGet("/invoices");
-  if (!rows || rows.length === 0) { document.getElementById("inv-empty").style.display = "block"; return; }
+  const clients = await aGet("/clients");
+  document.getElementById("ct-client").innerHTML = (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
 
-  document.getElementById("inv-rows").innerHTML = rows.map(i => `
-    <tr>
-      <td>${esc(i.code)}</td><td>${esc(i.client)}</td><td>${i.amount.toFixed(2)} ${i.currency}</td>
-      <td><span class="badge ${INVOICE_STATUS_CLASS[i.status] || ""}">${INVOICE_STATUS_LABEL[i.status] || i.status}</span></td>
-      <td>${i.adBudgetUsd !== null ? `$${i.adBudgetUsd.toFixed(2)}` : "—"}</td>
-      <td>${i.agencyFeeUsd !== null ? `$${i.agencyFeeUsd.toFixed(2)}` : "—"}</td>
-      <td><button class="dl-btn" data-edit-breakdown="${i.id}" data-amount="${i.amount}" data-ad-budget="${i.adBudgetUsd ?? ""}" data-agency-fee="${i.agencyFeeUsd ?? ""}">${i.adBudgetUsd !== null ? "Modifier" : "Ventiler"}</button></td>
-    </tr>
-  `).join("");
+  document.getElementById("ct-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("ct-msg");
+    const totalAmount = Number(document.getElementById("ct-total").value);
+    const depositPct = Number(document.getElementById("ct-pct").value);
+    const { ok, data } = await aPost("/invoices", {
+      clientId: Number(document.getElementById("ct-client").value),
+      totalAmount, depositPct,
+      balanceDueDate: document.getElementById("ct-due").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok";
+      msg.textContent = `Contrat créé — acompte ${data.deposit.code} (${data.deposit.amount.toFixed(2)} $) + solde ${data.balance.code} (${data.balance.amount.toFixed(2)} $).`;
+      document.getElementById("ct-total").value = "";
+      // Rafraîchit UNIQUEMENT le tableau (pas renderInvoicesLedger() en entier,
+      // qui reconstruirait #ct-msg et effacerait le message qu'on vient d'afficher
+      // — même bug déjà vu et corrigé pour la révélation de clé d'agence).
+      loadInvoiceRows();
+    } else {
+      const errMsg = {
+        invalid_deposit_pct: "Le pourcentage d'acompte doit être entre 40 et 50%.",
+        invalid_total_amount: "Montant total invalide.",
+        invalid_balance_due_date: "Échéance du solde invalide.",
+        client_not_found: "Client introuvable.",
+      }[data.error] || "Erreur — vérifie les champs.";
+      msg.className = "form-msg err"; msg.textContent = errMsg;
+    }
+  });
 
-  // Délégation d'événements : onclick="..." est bloqué par la CSP (script-src-attr 'none').
+  await loadInvoiceRows();
+
+  // Délégation d'événements posée UNE fois sur le conteneur (survit aux
+  // rafraîchissements de loadInvoiceRows) : onclick="..." est bloqué par la CSP
+  // (script-src-attr 'none').
   document.getElementById("inv-rows").addEventListener("click", (e) => {
+    const paidBtn = e.target.closest("[data-mark-paid]");
+    if (paidBtn) {
+      if (!confirm("Marquer cette facture comme payée ?")) return;
+      (async () => {
+        const { ok } = await aPost(`/invoices/${paidBtn.dataset.markPaid}/mark-paid`, {});
+        if (ok) loadInvoiceRows();
+      })();
+      return;
+    }
     const btn = e.target.closest("[data-edit-breakdown]");
     if (!btn) return;
     const amount = Number(btn.dataset.amount);
@@ -1217,10 +1993,128 @@ async function renderInvoicesLedger() {
     if (!confirm(`Budget publicitaire : ${adBudgetUsd.toFixed(2)} $\nHonoraires agence : ${agencyFeeUsd.toFixed(2)} $\n\nConfirmer ?`)) return;
     (async () => {
       const { ok, data } = await aPost(`/invoices/${btn.dataset.editBreakdown}/breakdown`, { adBudgetUsd, agencyFeeUsd });
-      if (ok) renderInvoicesLedger();
+      if (ok) loadInvoiceRows();
       else alert(`Erreur : ${data.error || "réessaie."}`);
     })();
   });
+}
+
+async function loadInvoiceRows() {
+  const rows = await aGet("/invoices");
+  const emptyEl = document.getElementById("inv-empty");
+  if (!rows || rows.length === 0) { emptyEl.style.display = "block"; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("inv-rows").innerHTML = rows.map(i => `
+    <tr>
+      <td>${esc(i.code)}</td>
+      <td>${i.kind === "full" ? "—" : `${INVOICE_KIND_LABEL[i.kind]}${i.depositPct ? ` (${i.depositPct}%)` : ""}`}</td>
+      <td>${esc(i.client)}</td><td>${i.amount.toFixed(2)} ${i.currency}</td>
+      <td><span class="badge ${INVOICE_STATUS_CLASS[i.status] || ""}">${INVOICE_STATUS_LABEL[i.status] || i.status}</span></td>
+      <td>${i.adBudgetUsd !== null ? `$${i.adBudgetUsd.toFixed(2)}` : "—"}</td>
+      <td>${i.agencyFeeUsd !== null ? `$${i.agencyFeeUsd.toFixed(2)}` : "—"}</td>
+      <td>
+        <button class="dl-btn" data-edit-breakdown="${i.id}" data-amount="${i.amount}" data-ad-budget="${i.adBudgetUsd ?? ""}" data-agency-fee="${i.agencyFeeUsd ?? ""}">${i.adBudgetUsd !== null ? "Modifier" : "Ventiler"}</button>
+        ${i.status !== "paid" ? `<button class="dl-btn" style="margin-left:6px;" data-mark-paid="${i.id}">Marquer payée</button>` : ""}
+      </td>
+    </tr>
+  `).join("");
+}
+
+// Abonnements récurrents (cahier des charges, section 1 "Modèle économique" :
+// CRM/automatisation/gestion digitale) — une facture d'abonnement est générée
+// automatiquement par le balayage quotidien (voir lib/subscriptionScheduler.js),
+// visible ensuite dans l'onglet "Grand livre (factures)".
+const SUBSCRIPTION_CYCLE_LABEL = { mensuel: "Mensuel", trimestriel: "Trimestriel", annuel: "Annuel" };
+const SUBSCRIPTION_STATUS_LABEL = { active: "Actif", paused: "En pause", cancelled: "Annulé" };
+const SUBSCRIPTION_STATUS_CLASS = { active: "ok", paused: "pending", cancelled: "late" };
+
+async function renderSubscriptions() {
+  const el = document.getElementById("view-subscriptions");
+  el.innerHTML = `
+    <div class="topbar"><h1>Abonnements récurrents</h1></div>
+    <p class="meta" style="margin-bottom:18px;">CRM, automatisation, gestion digitale — un abonnement génère automatiquement une facture à chaque échéance (visible dans le Grand livre), sans jamais prélever de paiement réel.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Créer un abonnement</h3>
+      <div class="form-grid">
+        <div class="field"><label>Client</label><select id="sub-client"></select></div>
+        <div class="field"><label>Libellé</label><input id="sub-label" placeholder="ex: CRM mensuel, Gestion digitale..."></div>
+        <div class="field"><label>Montant par cycle ($)</label><input id="sub-amount" type="number" min="1" step="0.01"></div>
+        <div class="field"><label>Fréquence</label>
+          <select id="sub-cycle">
+            <option value="mensuel">Mensuel</option>
+            <option value="trimestriel">Trimestriel</option>
+            <option value="annuel">Annuel</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn" id="sub-submit" style="width:auto; padding:11px 22px;">Créer l'abonnement</button>
+      <p class="form-msg" id="sub-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Client</th><th>Libellé</th><th>Montant</th><th>Fréquence</th><th>Statut</th><th>Prochaine échéance</th><th></th></tr></thead><tbody id="sub-rows"></tbody></table>
+    </div>
+    <div class="empty" id="sub-empty" style="display:none;">Aucun abonnement pour l'instant.</div>
+  `;
+
+  const clients = await aGet("/clients");
+  document.getElementById("sub-client").innerHTML = (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+
+  document.getElementById("sub-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("sub-msg");
+    const { ok, data } = await aPost("/subscriptions", {
+      clientId: Number(document.getElementById("sub-client").value),
+      label: document.getElementById("sub-label").value,
+      amountUsd: Number(document.getElementById("sub-amount").value),
+      billingCycle: document.getElementById("sub-cycle").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Abonnement créé — la première facture sera générée lors du prochain balayage quotidien.";
+      document.getElementById("sub-label").value = "";
+      document.getElementById("sub-amount").value = "";
+      loadSubscriptionRows();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "missing_label" ? "Le libellé est requis." : data.error === "invalid_amount" ? "Montant invalide." : "Erreur — vérifie les champs.";
+    }
+  });
+
+  await loadSubscriptionRows();
+
+  // Délégation d'événements posée UNE fois (survit aux rafraîchissements de
+  // loadSubscriptionRows) : onclick="..." est bloqué par la CSP (script-src-attr 'none').
+  document.getElementById("sub-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-sub-status]");
+    if (!btn) return;
+    const newStatus = btn.dataset.subStatus;
+    if (newStatus === "cancelled" && !confirm("Annuler définitivement cet abonnement ? Aucune autre facture ne sera générée.")) return;
+    await aPatch(`/subscriptions/${btn.dataset.subId}`, { status: newStatus });
+    loadSubscriptionRows();
+  });
+}
+
+async function loadSubscriptionRows() {
+  const rows = await aGet("/subscriptions");
+  const emptyEl = document.getElementById("sub-empty");
+  if (!rows || rows.length === 0) { emptyEl.style.display = "block"; document.getElementById("sub-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("sub-rows").innerHTML = rows.map(s => `
+    <tr>
+      <td>${esc(s.clientName)}</td>
+      <td>${esc(s.label)}</td>
+      <td>${s.amountUsd.toFixed(2)} ${s.currency}</td>
+      <td>${SUBSCRIPTION_CYCLE_LABEL[s.billingCycle]}</td>
+      <td><span class="badge ${SUBSCRIPTION_STATUS_CLASS[s.status] || ""}">${SUBSCRIPTION_STATUS_LABEL[s.status]}</span></td>
+      <td>${s.status === "cancelled" ? "—" : new Date(s.nextBillingDate).toLocaleDateString("fr-FR")}</td>
+      <td style="white-space:nowrap;">
+        ${s.status === "active" ? `<button class="dl-btn" data-sub-status="paused" data-sub-id="${s.id}">Mettre en pause</button>` : ""}
+        ${s.status === "paused" ? `<button class="dl-btn" data-sub-status="active" data-sub-id="${s.id}">Reprendre</button>` : ""}
+        ${s.status !== "cancelled" ? `<button class="dl-btn" style="margin-left:6px;" data-sub-status="cancelled" data-sub-id="${s.id}">Annuler</button>` : ""}
+      </td>
+    </tr>
+  `).join("");
 }
 
 async function renderCounters() {

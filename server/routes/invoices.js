@@ -39,11 +39,18 @@ router.get('/:id/pdf', requireAuth, ah(async (req, res) => {
   // Meta table
   doc.fontSize(11).font('Helvetica');
   const dueDate = invoice.due_date ? new Date(invoice.due_date).toISOString().slice(0, 10) : '—';
+  const kindLabel = { deposit: 'Acompte', balance: 'Solde' }[invoice.kind];
   const rows = [
     ['Client', client.name],
     ["Date d'échéance", dueDate],
     ['Statut', statusLabel],
   ];
+  // Acompte/solde (cahier des charges : acompte systématique de 40-50% à la
+  // signature) — toujours explicite sur la facture, jamais un simple montant
+  // sans contexte qui laisserait croire que c'est la totalité du contrat.
+  if (kindLabel) {
+    rows.push(['Type', `${kindLabel} (${invoice.deposit_pct}%) sur un contrat de ${Number(invoice.contract_total_usd).toFixed(2)} ${invoice.currency}`]);
+  }
   rows.forEach(([label, value]) => {
     doc.fillColor('#8a90a6').text(label, { continued: true, width: 160 });
     doc.fillColor('#12151c').text('   ' + value);

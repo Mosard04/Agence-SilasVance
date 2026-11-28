@@ -4,6 +4,15 @@
    ============================================================ */
 const API = "/api";
 
+// PWA : enregistre le service worker (coquille hors-ligne, installable) — ne
+// bloque jamais le chargement de l'app si ça échoue (navigateur trop ancien,
+// contexte non sécurisé...), juste une amélioration progressive.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/app/sw.js").catch(() => {});
+  });
+}
+
 async function apiLogin(email, password) {
   return fetch(`${API}/auth/login`, {
     method: "POST",
@@ -320,7 +329,7 @@ function renderInvoices(){
         <tbody>
           ${DATA.invoices.map(i=>`
             <tr>
-              <td>${i.code}</td>
+              <td>${i.code}${i.kind === "deposit" ? ` <span class="meta">(Acompte ${i.deposit_pct}%)</span>` : i.kind === "balance" ? ` <span class="meta">(Solde)</span>` : ""}</td>
               <td>${i.amount} ${i.currency}</td>
               <td>${i.ad_budget_usd !== null ? `${t("inv.breakdown.ad")}: $${Number(i.ad_budget_usd).toFixed(2)} · ${t("inv.breakdown.fee")}: $${Number(i.agency_fee_usd).toFixed(2)}` : t("inv.breakdown.none")}</td>
               <td>${statusBadge(i.status)}</td>

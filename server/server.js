@@ -336,6 +336,123 @@ let mastraInstance = null;
   }
   setTimeout(runDailyChurnSweep, 30 * 1000); // laisse le serveur finir de démarrer
   setInterval(runDailyChurnSweep, ONE_DAY_MS);
+
+  // Balayage quotidien de la prospection B2B (cahier des charges : Pilier 2 "Pôle
+  // Digital, Prospection B2B & CRM", Étape 3 "automatiser la prospection") — voir
+  // lib/b2bProspectingScheduler.js, mastra/b2bProspecting.mjs. Portée budgétaire
+  // DÉDIÉE (pas celle du Neuro-Closer natif ni de la relance désabonnement) : un
+  // dépassement ici ne coupe pas les autres agents, et vice versa — voir
+  // lib/budgetGuard.js. Discipline financière du cahier des charges (section 5) :
+  // le coupe-circuit est vérifié AVANT chaque rédaction, pas une alerte après coup.
+  const B2B_PROSPECTING_BUDGET_SCOPE = { type: 'agency', id: 'mastra-b2b-prospecting' };
+  async function runDailyB2bProspectingSweep() {
+    try {
+      const b2bScheduler = require('./lib/b2bProspectingScheduler');
+      const budgetGuard = require('./lib/budgetGuard');
+      const discordHitl = require('./lib/discordHitl');
+      const db = require('./db');
+      let draftColdEmail = null;
+      if (mastraInstance) {
+        const { draftColdEmail: draft } = await import('./mastra/b2bProspecting.mjs');
+        draftColdEmail = async (args) => {
+          const budget = await budgetGuard.checkBudget(db, B2B_PROSPECTING_BUDGET_SCOPE.type, B2B_PROSPECTING_BUDGET_SCOPE.id);
+          if (!budget.allowed) throw new Error('budget_exceeded');
+          const result = await draft(mastraInstance, args);
+          const usage = result.usage || {};
+          await budgetGuard.recordSpend(db, {
+            scopeType: B2B_PROSPECTING_BUDGET_SCOPE.type, scopeId: B2B_PROSPECTING_BUDGET_SCOPE.id,
+            agent: 'mastra_b2b_prospecting', model: 'claude-sonnet-5',
+            inputTokens: usage.promptTokens, outputTokens: usage.completionTokens,
+          });
+          return result;
+        };
+      }
+      await b2bScheduler.runB2bProspectingSweep({
+        draftColdEmail,
+        notifyDraft: async ({ company, sequenceStep, subject }) => {
+          await discordHitl.sendDecisionConfirmation(
+            process.env.DISCORD_B2B_PROSPECTING_WEBHOOK,
+            `📧 **Nouveau brouillon de cold-email** — ${company} (${sequenceStep > 1 ? `relance n°${sequenceStep}` : 'premier contact'}).\n` +
+            `Objet : ${subject}\n\n` +
+            `À relire et envoyer depuis l'onglet admin "Prospection B2B".`
+          );
+        },
+      });
+    } catch (err) {
+      console.warn('  ⚠️  Balayage de la prospection B2B a échoué :', err.message);
+    }
+  }
+  setTimeout(runDailyB2bProspectingSweep, 45 * 1000); // décalé du balayage désabonnement (30s) pour ne pas solliciter Mastra au même instant
+  setInterval(runDailyB2bProspectingSweep, ONE_DAY_MS);
+
+  // Balayage quotidien de la facturation récurrente (cahier des charges, section 1
+  // "Modèle économique" : abonnements CRM/automatisation/gestion digitale) — voir
+  // lib/subscriptionScheduler.js. Aucune dépendance Mastra/IA ici (facturation
+  // mécanique, pas de brouillon à valider) — tourne même si Mastra n'a pas démarré.
+  async function runDailySubscriptionBillingSweep() {
+    try {
+      const subscriptionScheduler = require('./lib/subscriptionScheduler');
+      const discordHitl = require('./lib/discordHitl');
+      await subscriptionScheduler.runSubscriptionBillingSweep({
+        notifyInvoice: async ({ clientName, label, amount, code }) => {
+          await discordHitl.sendDecisionConfirmation(
+            process.env.DISCORD_SUBSCRIPTION_WEBHOOK,
+            `🔁 **Facture d'abonnement générée** — ${clientName} (${label}) : ${code} — ${amount.toFixed(2)} $.\n` +
+            `Visible dans l'onglet admin "Grand livre (factures)".`
+          );
+        },
+      });
+    } catch (err) {
+      console.warn('  ⚠️  Balayage de la facturation récurrente a échoué :', err.message);
+    }
+  }
+  setTimeout(runDailySubscriptionBillingSweep, 60 * 1000); // décalé des 2 autres balayages (30s/45s)
+  setInterval(runDailySubscriptionBillingSweep, ONE_DAY_MS);
+
+  // Balayage quotidien des comptes d'influenceurs IA (cahier des charges, Pilier 4
+  // "Diffusion internationale via IA") — voir lib/influencerScheduler.js,
+  // mastra/influencerContent.mjs. Même portée budgétaire dédiée que les autres
+  // agents Mastra (voir lib/budgetGuard.js) pour qu'un dépassement ici ne coupe
+  // pas le Neuro-Closer natif ni les autres balayages.
+  const INFLUENCER_BUDGET_SCOPE = { type: 'agency', id: 'mastra-influencer-content' };
+  async function runDailyInfluencerContentSweep() {
+    try {
+      const influencerScheduler = require('./lib/influencerScheduler');
+      const budgetGuard = require('./lib/budgetGuard');
+      const discordHitl = require('./lib/discordHitl');
+      const db = require('./db');
+      let draftInfluencerPost = null;
+      if (mastraInstance) {
+        const { draftInfluencerPost: draft } = await import('./mastra/influencerContent.mjs');
+        draftInfluencerPost = async (args) => {
+          const budget = await budgetGuard.checkBudget(db, INFLUENCER_BUDGET_SCOPE.type, INFLUENCER_BUDGET_SCOPE.id);
+          if (!budget.allowed) throw new Error('budget_exceeded');
+          const result = await draft(mastraInstance, args);
+          const usage = result.usage || {};
+          await budgetGuard.recordSpend(db, {
+            scopeType: INFLUENCER_BUDGET_SCOPE.type, scopeId: INFLUENCER_BUDGET_SCOPE.id,
+            agent: 'mastra_influencer_content', model: 'claude-sonnet-5',
+            inputTokens: usage.promptTokens, outputTokens: usage.completionTokens,
+          });
+          return result;
+        };
+      }
+      await influencerScheduler.runInfluencerContentSweep({
+        draftInfluencerPost,
+        notifyDraft: async ({ name, platform, postId }) => {
+          await discordHitl.sendDecisionConfirmation(
+            process.env.DISCORD_INFLUENCER_WEBHOOK,
+            `🤖 **Nouveau brouillon d'influenceur IA** — ${name} (${platform}).\n` +
+            `À relire et publier depuis l'onglet admin "Influenceurs IA" (id brouillon ${postId}).`
+          );
+        },
+      });
+    } catch (err) {
+      console.warn('  ⚠️  Balayage des influenceurs IA a échoué :', err.message);
+    }
+  }
+  setTimeout(runDailyInfluencerContentSweep, 75 * 1000); // décalé des 3 autres balayages (30s/45s/60s)
+  setInterval(runDailyInfluencerContentSweep, ONE_DAY_MS);
 })();
 
 // Arrêt propre : laisse les requêtes en cours se terminer avant de fermer
