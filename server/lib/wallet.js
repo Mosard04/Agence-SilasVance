@@ -3,6 +3,16 @@
 // crédité tant que l'argent réel n'a pas été confirmé par le flux déjà vérifié
 // de la passerelle choisie (webhook Stripe signé, capture PayPal, vérification
 // MonCash/Natcash) — jamais sur la base d'un simple retour de redirection.
+//
+// Vision à terme (2026-11-29) : ce portefeuille est pensé comme une monnaie de
+// crédit partagée entre plusieurs projets SaaS que l'agence va construire et
+// relier entre eux plus tard — pas seulement les factures de l'agence Zile
+// Group actuelle. Aujourd'hui le solde est scopé par `client_id` (table
+// `clients` de CETTE base). Tant que ces autres projets n'existent pas, il n'y
+// a rien de concret à quoi les relier — pas d'architecture multi-projets
+// construite par anticipation ici. Le jour où un Projet 2/3 existe réellement,
+// il faudra décider : identifiant utilisateur partagé entre projets, ou un
+// micro-service "portefeuille" centralisé que chaque projet interroge.
 const db = require('../db');
 
 const BONUS_RATE = 0.15; // +15% de pouvoir d'achat offert sur chaque recharge réelle confirmée
