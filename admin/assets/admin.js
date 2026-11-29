@@ -1916,6 +1916,40 @@ async function renderInvoicesLedger() {
       <p class="form-msg" id="ct-msg"></p>
     </div>
     <div class="card">
+      <h3 style="margin-bottom:6px;">Passerelles de paiement</h3>
+      <p class="meta" style="margin-bottom:14px;">Une fois configurées, tes clients peuvent payer leurs factures en ligne depuis leur Espace Client — le statut passe "Payée" automatiquement (webhook Stripe, ou vérification serveur pour PayPal/MonCash), plus besoin de cliquer "Marquer payée" à la main.</p>
+      <div id="pay-settings-status" style="margin-bottom:14px;"></div>
+      <div class="form-grid">
+        <div class="field"><label>Stripe — clé secrète</label><input id="pay-stripe-key" type="password" placeholder="sk_live_... ou sk_test_..."></div>
+        <div class="field"><label>Stripe — secret de webhook (optionnel)</label><input id="pay-stripe-webhook" type="password" placeholder="whsec_..."></div>
+      </div>
+      <button class="dl-btn" id="pay-stripe-submit">Enregistrer Stripe</button>
+      <div class="form-grid" style="margin-top:18px;">
+        <div class="field"><label>PayPal — Client ID</label><input id="pay-paypal-id"></div>
+        <div class="field"><label>PayPal — Client Secret</label><input id="pay-paypal-secret" type="password"></div>
+        <div class="field"><label>PayPal — Mode</label><select id="pay-paypal-mode"><option value="sandbox">Sandbox (test)</option><option value="live">Live (réel)</option></select></div>
+      </div>
+      <button class="dl-btn" id="pay-paypal-submit">Enregistrer PayPal</button>
+      <div class="form-grid" style="margin-top:18px;">
+        <div class="field"><label>MonCash — Client ID</label><input id="pay-moncash-id"></div>
+        <div class="field"><label>MonCash — Client Secret</label><input id="pay-moncash-secret" type="password"></div>
+        <div class="field"><label>MonCash — Mode</label><select id="pay-moncash-mode"><option value="sandbox">Sandbox (test)</option><option value="live">Live (réel)</option></select></div>
+      </div>
+      <button class="dl-btn" id="pay-moncash-submit">Enregistrer MonCash</button>
+      <div class="form-grid" style="margin-top:18px;">
+        <div class="field"><label>Natcash — Clé privée</label><input id="pay-natcash-pk" type="password"></div>
+        <div class="field"><label>Natcash — Code partenaire</label><input id="pay-natcash-partner"></div>
+        <div class="field"><label>Natcash — Code fonction</label><input id="pay-natcash-func"></div>
+        <div class="field"><label>Natcash — Nom d'utilisateur</label><input id="pay-natcash-user"></div>
+        <div class="field"><label>Natcash — Mot de passe</label><input id="pay-natcash-pass" type="password"></div>
+        <div class="field"><label>Natcash — URL de callback</label><input id="pay-natcash-callback" placeholder="https://..."></div>
+        <div class="field"><label>Natcash — Mode</label><select id="pay-natcash-mode"><option value="sandbox">Sandbox (test)</option><option value="live">Live (réel)</option></select></div>
+      </div>
+      <p class="meta" style="margin:8px 0;">⚠️ Intégration reconstruite depuis un SDK communautaire non-officiel (Natcom ne publie pas de documentation publique) — à valider avec Natcom avant toute mise en production réelle.</p>
+      <button class="dl-btn" id="pay-natcash-submit">Enregistrer Natcash</button>
+      <p class="form-msg" id="pay-msg"></p>
+    </div>
+    <div class="card">
       <h3 style="margin-bottom:6px;">Export comptable 1-clic</h3>
       <p class="meta" style="margin-bottom:14px;">Factures (ventilées honoraires/budget pub), commissions partenaires et coûts d'API Claude, normalisés en un seul journal comptable. Laisse les dates vides pour tout exporter.</p>
       <div class="form-grid">
@@ -1963,6 +1997,67 @@ async function renderInvoicesLedger() {
         client_not_found: "Client introuvable.",
       }[data.error] || "Erreur — vérifie les champs.";
       msg.className = "form-msg err"; msg.textContent = errMsg;
+    }
+  });
+
+  async function loadPaymentSettingsStatus() {
+    const s = await aGet("/payment-settings");
+    if (!s) return;
+    const line = (label, ok, extra) => `<span class="badge ${ok ? "ok" : ""}" style="margin-right:8px;">${label} : ${ok ? "Configuré" : "Non configuré"}${extra ? ` (${extra})` : ""}</span>`;
+    document.getElementById("pay-settings-status").innerHTML =
+      line("Stripe", s.stripe.configured) + line("PayPal", s.paypal.configured, s.paypal.mode) + line("MonCash", s.moncash.configured, s.moncash.mode) + line("Natcash", s.natcash.configured, s.natcash.mode);
+  }
+  await loadPaymentSettingsStatus();
+
+  const payMsg = document.getElementById("pay-msg");
+  document.getElementById("pay-stripe-submit").addEventListener("click", async () => {
+    const { ok, data } = await aPost("/payment-settings/stripe", {
+      secretKey: document.getElementById("pay-stripe-key").value,
+      webhookSecret: document.getElementById("pay-stripe-webhook").value,
+    });
+    payMsg.style.display = "block";
+    payMsg.className = "form-msg " + (ok ? "ok" : "err");
+    payMsg.textContent = ok ? "Stripe enregistré." : (data.error === "missing_secret_key" ? "Clé secrète requise." : "Erreur.");
+    if (ok) { document.getElementById("pay-stripe-key").value = ""; document.getElementById("pay-stripe-webhook").value = ""; loadPaymentSettingsStatus(); }
+  });
+  document.getElementById("pay-paypal-submit").addEventListener("click", async () => {
+    const { ok, data } = await aPost("/payment-settings/paypal", {
+      clientId: document.getElementById("pay-paypal-id").value,
+      clientSecret: document.getElementById("pay-paypal-secret").value,
+      mode: document.getElementById("pay-paypal-mode").value,
+    });
+    payMsg.style.display = "block";
+    payMsg.className = "form-msg " + (ok ? "ok" : "err");
+    payMsg.textContent = ok ? "PayPal enregistré." : (data.error === "missing_fields" ? "Client ID et secret requis." : "Erreur.");
+    if (ok) { document.getElementById("pay-paypal-id").value = ""; document.getElementById("pay-paypal-secret").value = ""; loadPaymentSettingsStatus(); }
+  });
+  document.getElementById("pay-moncash-submit").addEventListener("click", async () => {
+    const { ok, data } = await aPost("/payment-settings/moncash", {
+      clientId: document.getElementById("pay-moncash-id").value,
+      clientSecret: document.getElementById("pay-moncash-secret").value,
+      mode: document.getElementById("pay-moncash-mode").value,
+    });
+    payMsg.style.display = "block";
+    payMsg.className = "form-msg " + (ok ? "ok" : "err");
+    payMsg.textContent = ok ? "MonCash enregistré." : (data.error === "missing_fields" ? "Client ID et secret requis." : "Erreur.");
+    if (ok) { document.getElementById("pay-moncash-id").value = ""; document.getElementById("pay-moncash-secret").value = ""; loadPaymentSettingsStatus(); }
+  });
+  document.getElementById("pay-natcash-submit").addEventListener("click", async () => {
+    const { ok, data } = await aPost("/payment-settings/natcash", {
+      privateKey: document.getElementById("pay-natcash-pk").value,
+      partnerCode: document.getElementById("pay-natcash-partner").value,
+      functionCode: document.getElementById("pay-natcash-func").value,
+      username: document.getElementById("pay-natcash-user").value,
+      password: document.getElementById("pay-natcash-pass").value,
+      callbackUrl: document.getElementById("pay-natcash-callback").value,
+      mode: document.getElementById("pay-natcash-mode").value,
+    });
+    payMsg.style.display = "block";
+    payMsg.className = "form-msg " + (ok ? "ok" : "err");
+    payMsg.textContent = ok ? "Natcash enregistré." : (data.error === "missing_fields" ? "Tous les champs Natcash sont requis." : "Erreur.");
+    if (ok) {
+      ["pk", "partner", "func", "user", "pass", "callback"].forEach(f => document.getElementById(`pay-natcash-${f}`).value = "");
+      loadPaymentSettingsStatus();
     }
   });
 

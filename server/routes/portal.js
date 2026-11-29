@@ -4,6 +4,7 @@ const ah = require('../lib/asyncRoute');
 const { requireAuth } = require('../middleware/auth');
 const secretsStore = require('../lib/secretsStore');
 const metaAds = require('../lib/metaAds');
+const wallet = require('../lib/wallet');
 
 const router = express.Router();
 
@@ -66,7 +67,30 @@ router.get('/data', requireAuth, ah(async (req, res) => {
 
   const ledger = { totalAdBudget, totalAgencyFee, realAdSpend90d };
 
-  res.json({ client, projects, calendar, chatbotStats, invoices, ledger });
+  // Le client a besoin de savoir QUELLES passerelles sont branchées pour
+  // n'afficher que les boutons "Payer" réellement utilisables — jamais les
+  // clés elles-mêmes, seulement des booléens (même principe que l'onglet
+  // admin "Passerelles de paiement", voir routes/admin.js GET /payment-settings).
+  const [stripeKey, paypalId, paypalSecret, moncashId, moncashSecret,
+    natcashPrivateKey, natcashPartnerCode, natcashFunctionCode, natcashUsername, natcashPassword, natcashCallbackUrl] = await Promise.all([
+    secretsStore.get('stripe_secret_key'), secretsStore.get('paypal_client_id'), secretsStore.get('paypal_client_secret'),
+    secretsStore.get('moncash_client_id'), secretsStore.get('moncash_client_secret'),
+    secretsStore.get('natcash_private_key'), secretsStore.get('natcash_partner_code'), secretsStore.get('natcash_function_code'),
+    secretsStore.get('natcash_username'), secretsStore.get('natcash_password'), secretsStore.get('natcash_callback_url'),
+  ]);
+  const paymentProviders = {
+    stripe: !!stripeKey,
+    paypal: !!(paypalId && paypalSecret),
+    moncash: !!(moncashId && moncashSecret),
+    natcash: !!(natcashPrivateKey && natcashPartnerCode && natcashFunctionCode && natcashUsername && natcashPassword && natcashCallbackUrl),
+  };
+
+  // Portefeuille interne (voir lib/wallet.js) — soldé en USD, +15% de bonus à
+  // chaque recharge via une passerelle réelle.
+  const walletRow = await wallet.getWallet(clientId);
+  const walletInfo = { balanceUsd: Number(walletRow.balance_usd), bonusRate: wallet.BONUS_RATE };
+
+  res.json({ client, projects, calendar, chatbotStats, invoices, ledger, paymentProviders, wallet: walletInfo });
 }));
 
 module.exports = router;

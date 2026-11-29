@@ -10,6 +10,7 @@ const { requireAdminAuth: requireAdmin } = require('./middleware/adminAuth');
 const authRoutes = require('./routes/auth');
 const portalRoutes = require('./routes/portal');
 const invoiceRoutes = require('./routes/invoices');
+const walletRoutes = require('./routes/wallet');
 const leadsRoutes = require('./routes/leads');
 const auditRoutes = require('./routes/audit');
 const statsRoutes = require('./routes/stats');
@@ -77,6 +78,49 @@ app.use(helmet({
   },
 }));
 
+// Webhook Stripe : DOIT recevoir le corps BRUT (pas déjà parsé en JSON) pour
+// que la vérification de signature fonctionne — monté AVANT express.json()
+// global ci-dessous, avec son propre parseur express.raw() réservé à cette
+// seule route (voir lib/payments/stripeProvider.js). Public par nature (Stripe
+// l'appelle depuis ses propres serveurs, jamais depuis un navigateur) — la
+// sécurité vient de la vérification de signature, pas d'une authentification
+// de session.
+app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), async (req, res) => {
+  const db = require('./db');
+  const stripeProvider = require('./lib/payments/stripeProvider');
+  let event;
+  try {
+    event = await stripeProvider.constructWebhookEvent(req.body, req.headers['stripe-signature']);
+  } catch (err) {
+    console.warn('  ⚠️  Webhook Stripe rejeté (signature invalide ou non configuré) :', err.message);
+    return res.status(400).send('signature invalide');
+  }
+
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    const session = event.data.object;
+    const meta = session.metadata || {};
+    if (meta.purpose === 'wallet_topup' && meta.walletTopupId) {
+      // Recharge de portefeuille (voir lib/wallet.js) — completeTopup() est
+      // idempotent, donc un webhook Stripe renvoyé deux fois ne crédite jamais deux fois.
+      const walletLib = require('./lib/wallet');
+      await walletLib.completeTopup(Number(meta.walletTopupId));
+    } else {
+      const invoiceId = Number(meta.invoiceId);
+      if (invoiceId) {
+        await db.query(
+          "UPDATE invoices SET status = 'paid', paid_at = now() WHERE id = $1 AND payment_reference = $2 AND status != 'paid'",
+          [invoiceId, session.id]
+        );
+        await db.query(
+          `INSERT INTO payment_events (invoice_id, provider, event_type, raw_payload) VALUES ($1,'stripe',$2,$3)`,
+          [invoiceId, event.type, JSON.stringify({ sessionId: session.id, paymentStatus: session.payment_status })]
+        );
+      }
+    }
+  }
+  res.json({ received: true });
+});
+
 app.use(express.json({ limit: '100kb' })); // caps payload size — blocks oversized-body abuse
 app.use(cookieParser());
 
@@ -130,6 +174,7 @@ app.use(`/api/${ADMIN_PATH}-hub`, hubAdminRoutes(requireAdmin));
 app.use('/api/auth', authRoutes);
 app.use('/api/portal', portalRoutes);
 app.use('/api/invoices', invoiceRoutes);
+app.use('/api/wallet', walletRoutes);
 app.use('/api/leads', leadsRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/stats', statsRoutes);

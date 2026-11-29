@@ -791,6 +791,7 @@ router.get('/invoices', ah(async (req, res) => {
       agencyFeeUsd: i.agency_fee_usd === null ? null : Number(i.agency_fee_usd),
       kind: i.kind, depositPct: i.deposit_pct, contractTotalUsd: i.contract_total_usd === null ? null : Number(i.contract_total_usd),
       linkedInvoiceId: i.linked_invoice_id, paidAt: i.paid_at,
+      paymentProvider: i.payment_provider, paymentUrl: i.payment_url,
     };
   }));
   res.json(rows);
@@ -1057,6 +1058,88 @@ router.delete('/joint-bids/:id', superAdminOnly, ah(async (req, res) => {
   const { rowCount } = await db.query('DELETE FROM joint_bids WHERE id = $1', [id]);
   if (!rowCount) return res.status(404).json({ error: 'not_found' });
   audit(req, 'joint_bid_deleted', { jointBidId: id });
+  res.json({ ok: true });
+}));
+
+// ---- Paramètres de paiement réels (cahier des charges, socle technique
+// universel : "Intégration de paiements... Stripe, PayPal... et locales") —
+// clés chiffrées via lib/secretsStore.js, jamais renvoyées en clair une fois
+// enregistrées (seul un booléen "configuré" est exposé, même principe que les
+// autres secrets de ce projet). Voir lib/payments/*.js pour l'utilisation réelle.
+router.get('/payment-settings', ah(async (req, res) => {
+  const [stripeKey, stripeWebhook, paypalId, paypalSecret, paypalMode, moncashId, moncashSecret, moncashMode,
+    natcashPrivateKey, natcashPartnerCode, natcashFunctionCode, natcashUsername, natcashPassword, natcashCallbackUrl, natcashMode] = await Promise.all([
+    secretsStore.get('stripe_secret_key'), secretsStore.get('stripe_webhook_secret'),
+    secretsStore.get('paypal_client_id'), secretsStore.get('paypal_client_secret'), secretsStore.get('paypal_mode'),
+    secretsStore.get('moncash_client_id'), secretsStore.get('moncash_client_secret'), secretsStore.get('moncash_mode'),
+    secretsStore.get('natcash_private_key'), secretsStore.get('natcash_partner_code'), secretsStore.get('natcash_function_code'),
+    secretsStore.get('natcash_username'), secretsStore.get('natcash_password'), secretsStore.get('natcash_callback_url'), secretsStore.get('natcash_mode'),
+  ]);
+  res.json({
+    stripe: { configured: !!stripeKey, webhookConfigured: !!stripeWebhook },
+    paypal: { configured: !!(paypalId && paypalSecret), mode: paypalMode === 'live' ? 'live' : 'sandbox' },
+    moncash: { configured: !!(moncashId && moncashSecret), mode: moncashMode === 'live' ? 'live' : 'sandbox' },
+    natcash: {
+      configured: !!(natcashPrivateKey && natcashPartnerCode && natcashFunctionCode && natcashUsername && natcashPassword && natcashCallbackUrl),
+      mode: natcashMode === 'live' ? 'live' : 'sandbox',
+    },
+  });
+}));
+
+router.post('/payment-settings/stripe', superAdminOnly, ah(async (req, res) => {
+  const secretKey = str(req.body.secretKey, 300);
+  const webhookSecret = str(req.body.webhookSecret, 300);
+  if (!secretKey) return res.status(400).json({ error: 'missing_secret_key' });
+  await secretsStore.set('stripe_secret_key', secretKey);
+  if (webhookSecret) await secretsStore.set('stripe_webhook_secret', webhookSecret);
+  audit(req, 'payment_settings_updated', { provider: 'stripe' });
+  res.json({ ok: true });
+}));
+
+router.post('/payment-settings/paypal', superAdminOnly, ah(async (req, res) => {
+  const clientId = str(req.body.clientId, 300);
+  const clientSecret = str(req.body.clientSecret, 300);
+  if (!clientId || !clientSecret) return res.status(400).json({ error: 'missing_fields' });
+  await secretsStore.set('paypal_client_id', clientId);
+  await secretsStore.set('paypal_client_secret', clientSecret);
+  await secretsStore.set('paypal_mode', req.body.mode === 'live' ? 'live' : 'sandbox');
+  audit(req, 'payment_settings_updated', { provider: 'paypal' });
+  res.json({ ok: true });
+}));
+
+router.post('/payment-settings/moncash', superAdminOnly, ah(async (req, res) => {
+  const clientId = str(req.body.clientId, 300);
+  const clientSecret = str(req.body.clientSecret, 300);
+  if (!clientId || !clientSecret) return res.status(400).json({ error: 'missing_fields' });
+  await secretsStore.set('moncash_client_id', clientId);
+  await secretsStore.set('moncash_client_secret', clientSecret);
+  await secretsStore.set('moncash_mode', req.body.mode === 'live' ? 'live' : 'sandbox');
+  audit(req, 'payment_settings_updated', { provider: 'moncash' });
+  res.json({ ok: true });
+}));
+
+// Natcash : implémentation reconstruite depuis un SDK communautaire non-officiel
+// (pas de documentation publique Natcom) — voir lib/payments/natcashProvider.js
+// pour le détail et le niveau de confiance (plus faible que Stripe/PayPal/MonCash,
+// à valider avec Natcom avant toute mise en production réelle).
+router.post('/payment-settings/natcash', superAdminOnly, ah(async (req, res) => {
+  const privateKey = str(req.body.privateKey, 300);
+  const partnerCode = str(req.body.partnerCode, 300);
+  const functionCode = str(req.body.functionCode, 300);
+  const username = str(req.body.username, 300);
+  const password = str(req.body.password, 300);
+  const callbackUrl = str(req.body.callbackUrl, 500);
+  if (!privateKey || !partnerCode || !functionCode || !username || !password || !callbackUrl) {
+    return res.status(400).json({ error: 'missing_fields' });
+  }
+  await secretsStore.set('natcash_private_key', privateKey);
+  await secretsStore.set('natcash_partner_code', partnerCode);
+  await secretsStore.set('natcash_function_code', functionCode);
+  await secretsStore.set('natcash_username', username);
+  await secretsStore.set('natcash_password', password);
+  await secretsStore.set('natcash_callback_url', callbackUrl);
+  await secretsStore.set('natcash_mode', req.body.mode === 'live' ? 'live' : 'sandbox');
+  audit(req, 'payment_settings_updated', { provider: 'natcash' });
   res.json({ ok: true });
 }));
 

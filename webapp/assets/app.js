@@ -304,12 +304,74 @@ function renderChatbot(){
   `;
 }
 
+// Bannière de retour après un aller-retour Stripe/PayPal/MonCash (?payment=...
+// dans l'URL) — le statut réel de la facture vient de toute façon de DATA.invoices
+// (déjà à jour côté serveur au moment du retour), cette bannière n'est qu'une
+// confirmation visuelle, jamais la source de vérité du paiement.
+function paymentReturnBanner(){
+  const params = new URLSearchParams(location.search);
+  const payment = params.get("payment");
+  if (!payment) return "";
+  const msg = {
+    success: "Paiement reçu — merci ! La facture est maintenant marquée payée.",
+    cancelled: "Paiement annulé — la facture reste en attente, réessaie quand tu veux.",
+    failed: "Le paiement n'a pas pu être confirmé — réessaie, ou contacte-nous si le problème persiste.",
+    unknown: "Impossible de confirmer ce paiement — vérifie le statut de la facture ci-dessous.",
+  }[payment];
+  if (!msg) return "";
+  const ok = payment === "success";
+  return `<div class="card" style="border-color:${ok ? "var(--ok)" : "var(--danger)"}; margin-bottom:16px;"><p style="font-size:14px;">${msg}</p></div>`;
+}
+
+const PAYMENT_PROVIDER_LABEL = { stripe: "Carte bancaire", paypal: "PayPal", moncash: "MonCash", natcash: "Natcash" };
+
+// Bannière de retour après un aller-retour de recharge de portefeuille
+// (?wallet=... dans l'URL) — même principe que paymentReturnBanner ci-dessus :
+// purement visuel, DATA.wallet.balanceUsd (déjà à jour côté serveur) reste la
+// seule source de vérité du solde réel.
+function walletReturnBanner(){
+  const params = new URLSearchParams(location.search);
+  const wallet = params.get("wallet");
+  if (!wallet) return "";
+  const msg = {
+    success: "Recharge reçue — ton solde (avec le bonus de 15%) est à jour ci-dessous.",
+    cancelled: "Recharge annulée — aucun montant n'a été débité.",
+    failed: "La recharge n'a pas pu être confirmée — réessaie, ou contacte-nous si le problème persiste.",
+    unknown: "Impossible de confirmer cette recharge — vérifie ton solde ci-dessous.",
+  }[wallet];
+  if (!msg) return "";
+  const ok = wallet === "success";
+  return `<div class="card" style="border-color:${ok ? "var(--ok)" : "var(--danger)"}; margin-bottom:16px;"><p style="font-size:14px;">${msg}</p></div>`;
+}
+
+function walletCard(){
+  const providers = DATA.paymentProviders || {};
+  const w = DATA.wallet || { balanceUsd: 0, bonusRate: 0.15 };
+  const bonusPct = Math.round(w.bonusRate * 100);
+  const btn = (p) => providers[p]
+    ? `<button class="dl-btn" style="margin:4px 6px 0 0;" data-topup-provider="${p}">${PAYMENT_PROVIDER_LABEL[p]}</button>` : "";
+  return `
+    <div class="card">
+      <h3 style="margin-bottom:6px;">Portefeuille Zile Group</h3>
+      <p class="meta" style="margin-bottom:10px;">Recharge ton solde via n'importe quel moyen de paiement actif ci-dessous et reçois <strong>+${bonusPct}% de pouvoir d'achat offert</strong>. Utilise ensuite ce solde pour payer tes prochaines factures en un clic.</p>
+      <div class="kpi-row" style="grid-template-columns:1fr;"><div class="kpi gold"><div class="label">Solde disponible</div><div class="value">$${w.balanceUsd.toFixed(2)}</div></div></div>
+      <div class="field" style="margin-top:14px; max-width:220px;"><label>Montant à recharger ($)</label><input id="wallet-topup-amount" type="number" min="5" step="1" value="20"></div>
+      <div>${btn("stripe")}${btn("paypal")}${btn("moncash")}${btn("natcash")}</div>
+      <p class="form-msg" id="wallet-topup-msg"></p>
+    </div>
+  `;
+}
+
 function renderInvoices(){
   const el = document.getElementById("view-invoices");
   const ledger = DATA.ledger || { totalAdBudget: 0, totalAgencyFee: 0, realAdSpend90d: null };
   const hasLedgerData = ledger.totalAdBudget > 0 || ledger.totalAgencyFee > 0;
+  const providers = DATA.paymentProviders || { stripe: false, paypal: false, moncash: false, natcash: false };
   el.innerHTML = `
     <div class="topbar"><h1>${t("inv.title")}</h1></div>
+    ${paymentReturnBanner()}
+    ${walletReturnBanner()}
+    ${walletCard()}
     ${hasLedgerData ? `
       <div class="card">
         <h3 style="margin-bottom:6px;">${t("inv.ledger.title")}</h3>
@@ -334,13 +396,85 @@ function renderInvoices(){
               <td>${i.ad_budget_usd !== null ? `${t("inv.breakdown.ad")}: $${Number(i.ad_budget_usd).toFixed(2)} · ${t("inv.breakdown.fee")}: $${Number(i.agency_fee_usd).toFixed(2)}` : t("inv.breakdown.none")}</td>
               <td>${statusBadge(i.status)}</td>
               <td>${i.due_date}</td>
-              <td><a class="dl-btn" href="/api/invoices/${i.id}/pdf">${t("inv.download")}</a></td>
+              <td style="white-space:nowrap;">
+                <a class="dl-btn" href="/api/invoices/${i.id}/pdf">${t("inv.download")}</a>
+                ${i.status !== "paid" ? payButtons(i, providers) : ""}
+              </td>
             </tr>
           `).join("")}
         </tbody>
       </table>
     </div>
   `;
+
+  // Attaché UNE seule fois : ce conteneur n'est jamais recréé (seul son
+  // innerHTML est remplacé, y compris lors d'un changement de langue qui
+  // rappelle renderAll()) — un ré-attachement à chaque appel dupliquerait le
+  // listener et ferait partir plusieurs requêtes de paiement par clic.
+  const invoicesView = document.getElementById("view-invoices");
+  if (invoicesView.dataset.payListenerAttached) return;
+  invoicesView.dataset.payListenerAttached = "1";
+  invoicesView.addEventListener("click", async (e) => {
+    const topupBtn = e.target.closest("[data-topup-provider]");
+    if (topupBtn) {
+      topupBtn.disabled = true;
+      const provider = topupBtn.dataset.topupProvider;
+      const amountUsd = Number(document.getElementById("wallet-topup-amount").value);
+      const msg = document.getElementById("wallet-topup-msg");
+      msg.style.display = "none";
+      try {
+        const res = await fetch(`/api/wallet/topup/${provider}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ amountUsd }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.url) { window.location.href = data.url; return; }
+        msg.style.display = "block"; msg.className = "form-msg err";
+        msg.textContent = data.error === "invalid_amount" ? "Montant minimum : 5 $."
+          : data.error === `${provider}_not_configured` ? "Ce moyen de paiement n'est pas encore activé."
+          : "Erreur — réessaie dans un instant.";
+      } catch { msg.style.display = "block"; msg.className = "form-msg err"; msg.textContent = "Connexion perdue — réessaie."; }
+      topupBtn.disabled = false;
+      return;
+    }
+
+    const btn = e.target.closest("[data-pay-provider]");
+    if (!btn) return;
+    btn.disabled = true;
+    const provider = btn.dataset.payProvider;
+    const invoiceId = btn.dataset.payInvoice;
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/pay/${provider}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: "{}",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.url) { window.location.href = data.url; return; }
+      if (res.ok && provider === "wallet") {
+        // Paiement immédiat depuis le solde (pas de redirection) — on recharge
+        // juste les données du portail pour refléter le nouveau solde/statut.
+        const portal = await apiPortalData();
+        if (portal) { DATA = portal; renderAll(); }
+        return;
+      }
+      if (data.error === "insufficient_balance") alert("Solde insuffisant.");
+      else if (data.error === `${provider}_not_configured`) alert("Ce moyen de paiement n'est pas encore activé.");
+      else if (data.error === "payment_provider_error") alert("Le service de paiement a refusé l'opération — contacte-nous si le problème persiste.");
+      else alert("Erreur — réessaie dans un instant.");
+    } catch { alert("Connexion perdue — réessaie."); }
+    btn.disabled = false;
+  });
+}
+
+function payButtons(invoice, providers){
+  const buttons = [];
+  const wallet = DATA.wallet;
+  if (wallet && invoice.currency === "USD" && wallet.balanceUsd >= Number(invoice.amount)) {
+    buttons.push(`<button class="dl-btn" style="margin-left:6px;" data-pay-provider="wallet" data-pay-invoice="${invoice.id}">Payer — Solde ($${wallet.balanceUsd.toFixed(2)})</button>`);
+  }
+  if (providers.stripe) buttons.push(`<button class="dl-btn" style="margin-left:6px;" data-pay-provider="stripe" data-pay-invoice="${invoice.id}">Payer — ${PAYMENT_PROVIDER_LABEL.stripe}</button>`);
+  if (providers.paypal) buttons.push(`<button class="dl-btn" style="margin-left:6px;" data-pay-provider="paypal" data-pay-invoice="${invoice.id}">Payer — PayPal</button>`);
+  if (providers.moncash && invoice.currency === "HTG") buttons.push(`<button class="dl-btn" style="margin-left:6px;" data-pay-provider="moncash" data-pay-invoice="${invoice.id}">Payer — MonCash</button>`);
+  if (providers.natcash && invoice.currency === "HTG") buttons.push(`<button class="dl-btn" style="margin-left:6px;" data-pay-provider="natcash" data-pay-invoice="${invoice.id}">Payer — Natcash</button>`);
+  return buttons.join("");
 }
 
 // Auto-detect which page loaded this shared file — avoids inline <script> tags,
