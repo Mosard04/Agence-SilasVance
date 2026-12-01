@@ -59,7 +59,9 @@ Ces points ne rentrent pas dans "à coder maintenant" : soit ils sont volontaire
 
 ### Ce qu'il faut produire — contenu, pas du code
 6. **2-3 vraies pièces de contenu du futur studio interne, sur la marque Zile Group elle-même** — preuve sociale ET démonstration vivante de compétence, sans attendre un client payant pour le studio. *Je ne peux pas fabriquer ça à ta place (ce serait inventer une preuve sociale) — mais je peux t'aider à structurer le brief de production dès que tu es prêt.*
-7. **2-3 articles de blog réellement écrits (ou relus sérieusement)** — le CMS existe déjà, il manque le fond. Un blog vide ou creux fait perdre confiance immédiatement. *Je peux rédiger un premier brouillon honnête et utile (sans chiffre ni résultat inventé) si tu veux un point de départ — dis-le-moi et je le fais maintenant.*
+7. **2-3 articles de blog réellement écrits (ou relus sérieusement)** — le CMS existe déjà, il manque le fond. Un blog vide ou creux fait perdre confiance immédiatement.
+   - [x] 1er article rédigé et enregistré en BROUILLON (slug `reponse-whatsapp-cout-cache`, id 3) : "Le vrai coût d'un message WhatsApp laissé sans réponse" — aucun chiffre ni résultat inventé, principes génériques connus uniquement. Vérifié invisible publiquement tant qu'il reste en brouillon (`GET /api/blog` et `/blog/:slug` → 404). **À relire et publier toi-même depuis l'admin** une fois que tu valides le ton et le contenu.
+   - [ ] 2e et 3e article — à faire une fois le premier validé.
 8. **Présence sociale active et cohérente (LinkedIn/Instagram)** — un prospect qui trouve des comptes vides annule la confiance gagnée sur le site. *Ça demande une vraie présence humaine récurrente, je ne peux pas la simuler.*
 
 ---
