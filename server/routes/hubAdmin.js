@@ -104,17 +104,21 @@ module.exports = function (requireAdmin) {
     res.json({ ok: true, status: t[1] });
   }));
 
-  // TODO-MANUEL (contenu) : le rapport illustratif doit être remplacé par un rapport basé sur tes vraies
-  // observations (stats de ta communauté, données officielles des plateformes) avant d'être présenté comme réel.
+  // Bug corrigé : cette route forçait is_illustrative à FALSE sur CHAQUE rapport créé, alors
+  // que le défaut de la colonne (migrations/001_init.sql) est TRUE précisément pour ne jamais
+  // présenter un rapport comme réel par accident. Maintenant : illustratif par défaut, et il
+  // faut le dire EXPLICITEMENT (isIllustrative: false dans la requête) pour affirmer que les
+  // données viennent d'observations réelles — jamais l'inverse.
   router.post('/trends', ah(async (req, res) => {
     const b = req.body || {};
     if (!b.quarter || !Array.isArray(b.items) || !b.items.length) return res.status(400).json({ error: 'Trimestre et items requis' });
     const items = b.items.slice(0, 12).map(i => ({ label: String(i.label || '').slice(0, 120), strength: Math.max(0, Math.min(100, +i.strength || 0)), direction: ['up', 'flat', 'down'].includes(i.direction) ? i.direction : 'flat' }));
+    const isIllustrative = b.isIllustrative !== false; // tout ce qui n'affirme pas explicitement "réel" reste marqué illustratif
     await db.query(
-      "INSERT INTO trend_reports (quarter, is_illustrative, published, items) VALUES ($1,false,true,$2)",
-      [String(b.quarter).slice(0, 10), JSON.stringify(items)]
+      "INSERT INTO trend_reports (quarter, is_illustrative, published, items) VALUES ($1,$2,true,$3)",
+      [String(b.quarter).slice(0, 10), isIllustrative, JSON.stringify(items)]
     );
-    res.status(201).json({ ok: true });
+    res.status(201).json({ ok: true, isIllustrative });
   }));
 
   return router;

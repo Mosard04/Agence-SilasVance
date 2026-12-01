@@ -195,7 +195,11 @@ router.get('/assets', requireCreator, ah(async (req, res) => {
 router.get('/trends', requireCreator, ah(async (req, res) => {
   const published = (await db.query('SELECT * FROM trend_reports WHERE published = true ORDER BY created_at DESC LIMIT 1')).rows[0];
   const r = published || (await db.query('SELECT * FROM trend_reports ORDER BY created_at DESC LIMIT 1')).rows[0];
-  res.json({ report: r || null });
+  // Bug corrigé : la colonne est is_illustrative (snake_case) mais le front (site/assets/hub.js)
+  // lit report.isIllustrative (camelCase) — sans cette conversion, le disclaimer "exemple
+  // illustratif" ne s'affichait JAMAIS, même pour un rapport honnêtement marqué illustratif en base.
+  const report = r ? { id: r.id, quarter: r.quarter, isIllustrative: r.is_illustrative, published: r.published, items: r.items } : null;
+  res.json({ report });
 }));
 
 /* ---------------- Missions à fonds bloqués (vue créateur) ---------------- */
