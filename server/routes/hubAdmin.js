@@ -3,6 +3,7 @@ const express = require('express');
 const db = require('../db');
 const ah = require('../lib/asyncRoute');
 const { PLAN_KEYS } = require('../config/hubConfig');
+const { activatePlan } = require('../lib/creatorPlans');
 
 const log = (escrowId, type, note) =>
   db.query("INSERT INTO escrow_events (escrow_id, type, actor_role, note) VALUES ($1,$2,'admin',$3)", [escrowId, type, note || '']);
@@ -29,25 +30,40 @@ module.exports = function (requireAdmin) {
       marketingConsent: c.marketing_consent, email: c.email, createdAt: c.created_at })) });
   }));
 
-  // TODO-MANUEL (paiement) : n'active un palier qu'après avoir vérifié le vrai paiement
-  // (MonCash, virement, carte…) et colle sa référence dans providerRef.
+  // Demandes de palier (voir routes/hub.js POST /plan/request et /plan/pay/:provider)
+  // — permet à l'admin de voir ce qui attend une activation manuelle (paiement
+  // reçu hors des 4 passerelles branchées) sans deviner depuis la table creators.
+  router.get('/subscriptions', ah(async (req, res) => {
+    const { rows } = await db.query(
+      `SELECT s.*, c.name AS creator_name, c.email AS creator_email FROM subscriptions s
+       JOIN creators c ON c.id = s.creator_id ORDER BY s.started_at DESC LIMIT 100`
+    );
+    res.json({ subscriptions: rows });
+  }));
+
+  // Activation manuelle — réservée aux paiements reçus HORS des 4 passerelles
+  // branchées (virement bancaire, espèces...). Un créateur qui paie par
+  // Stripe/PayPal/MonCash/Natcash est désormais activé automatiquement (voir
+  // routes/hub.js POST /plan/pay/:provider) sans passer par ici.
   router.post('/creators/:id/plan', ah(async (req, res) => {
     const { plan, providerRef } = req.body || {};
     if (!PLAN_KEYS.includes(plan)) return res.status(400).json({ error: 'Palier invalide' });
     const c = (await db.query('SELECT * FROM creators WHERE id = $1', [+req.params.id])).rows[0];
     if (!c) return res.status(404).json({ error: 'Créateur introuvable' });
-    await db.query('UPDATE creators SET plan = $2 WHERE id = $1', [c.id, plan]);
-    await db.query(
-      "UPDATE subscriptions SET status = 'active', provider_ref = $3 WHERE creator_id = $1 AND status = 'pending_payment' AND plan = $2",
-      [c.id, plan, providerRef || null]
-    );
+    await activatePlan(c.id, plan, providerRef || null);
     res.json({ ok: true });
   }));
 
   // Escrow
-  // TODO-MANUEL (fonds bloqués réels) : « fund » et « release » ne déplacent AUCUN argent, ils enregistrent
-  // seulement l'état. Pour de vrais fonds bloqués, connecte un prestataire agréé (ex. Stripe Connect) et
-  // appelle son API dans ces deux actions, en stockant sa référence dans providerRef.
+  // « fund » manuel ici = financement reçu HORS des 4 passerelles branchées
+  // (le client-marque peut aussi payer réellement depuis son Espace Client,
+  // voir routes/escrow.js POST /:id/pay/:provider, qui appelle cette même
+  // transition automatiquement après vérification du paiement).
+  // « release » reste TOUJOURS manuel : aucun rail de paiement SORTANT
+  // (payout) n'existe dans ce projet — seulement des rails d'encaissement
+  // (Stripe/PayPal/MonCash/Natcash reçoivent de l'argent, ils n'en envoient
+  // pas). Avant de cliquer "release", l'admin doit avoir réellement payé le
+  // créateur par un canal externe (virement, MonCash send-money...).
   router.get('/escrow', ah(async (req, res) => {
     const missions = (await db.query('SELECT * FROM escrow_missions ORDER BY created_at DESC')).rows;
     const events = (await db.query('SELECT * FROM escrow_events ORDER BY at DESC')).rows;

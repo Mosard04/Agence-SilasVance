@@ -25,9 +25,11 @@
     <nav>
       <div class="nav-item active" data-view="overview"><span class="ico">📊</span><span>Vue d'ensemble</span></div>
       <div class="nav-item" data-view="leads"><span class="ico">✉️</span><span>Leads</span></div>
+      <div class="nav-item" data-view="quotes"><span class="ico">🧮</span><span>Devis (configurateur)</span></div>
       <div class="nav-item" data-view="audits"><span class="ico">🪃</span><span>Demandes d'audit</span></div>
       <div class="nav-item" data-view="agencies"><span class="ico">🏛️</span><span>Agences (Mastra)</span></div>
       <div class="nav-item" data-view="clients"><span class="ico">🏢</span><span>Clients</span></div>
+      <div class="nav-item" data-view="documents"><span class="ico">🗄️</span><span>Coffre documentaire</span></div>
       <div class="nav-item" data-view="churn-risk"><span class="ico">📉</span><span>Risque de désabonnement</span></div>
       <div class="nav-item" data-view="b2b-prospecting"><span class="ico">📧</span><span>Prospection B2B</span></div>
       <div class="nav-item" data-view="partners"><span class="ico">🤝</span><span>Partenaires</span></div>
@@ -39,6 +41,7 @@
       <div class="nav-item" data-view="subscriptions"><span class="ico">🔁</span><span>Abonnements</span></div>
       <div class="nav-item" data-view="creators"><span class="ico">🪐</span><span>Candidatures Créateurs</span></div>
       <div class="nav-item" data-view="missions"><span class="ico">📋</span><span>Missions</span></div>
+      <div class="nav-item" data-view="hub-creators"><span class="ico">🪄</span><span>Hub Créateurs — Paliers & Escrow</span></div>
       <div class="nav-item" data-view="counters"><span class="ico">📈</span><span>Compteur du site</span></div>
       <div class="nav-item" data-view="videos"><span class="ico">🎬</span><span>Vidéothèque</span></div>
       <div class="nav-item" data-view="security"><span class="ico">🔒</span><span>Sécurité</span></div>
@@ -51,6 +54,12 @@
       <div class="nav-item" data-view="appointments"><span class="ico">📅</span><span>Rendez-vous</span></div>
       <div class="nav-item" data-view="rag"><span class="ico">📚</span><span>Base de connaissances</span></div>
       <div class="nav-item" data-view="case-studies"><span class="ico">🏆</span><span>Études de cas</span></div>
+      <div class="nav-item" data-view="blog"><span class="ico">📰</span><span>Blog (SEO)</span></div>
+      <div class="nav-item" data-view="lead-magnets"><span class="ico">🎁</span><span>Ressources (lead magnets)</span></div>
+      <div class="nav-item" data-view="whatsapp"><span class="ico">💚</span><span>WhatsApp Business</span></div>
+      <div class="nav-item" data-view="gbp"><span class="ico">⭐</span><span>Google Business Profile</span></div>
+      <div class="nav-item" data-view="donations"><span class="ico">🎗️</span><span>Pages de dons</span></div>
+      <div class="nav-item" data-view="page-variants"><span class="ico">🧪</span><span>A/B Testing</span></div>
     </nav>
     <div class="sidebar-footer">
       <div class="account-chip">
@@ -64,9 +73,11 @@
   <main class="main">
     <section class="view active" id="view-overview"></section>
     <section class="view" id="view-leads"></section>
+    <section class="view" id="view-quotes"></section>
     <section class="view" id="view-audits"></section>
     <section class="view" id="view-agencies"></section>
     <section class="view" id="view-clients"></section>
+    <section class="view" id="view-documents"></section>
     <section class="view" id="view-churn-risk"></section>
     <section class="view" id="view-b2b-prospecting"></section>
     <section class="view" id="view-partners"></section>
@@ -78,6 +89,7 @@
     <section class="view" id="view-subscriptions"></section>
     <section class="view" id="view-creators"></section>
     <section class="view" id="view-missions"></section>
+    <section class="view" id="view-hub-creators"></section>
     <section class="view" id="view-counters"></section>
     <section class="view" id="view-videos"></section>
     <section class="view" id="view-security"></section>
@@ -90,6 +102,12 @@
     <section class="view" id="view-appointments"></section>
     <section class="view" id="view-rag"></section>
     <section class="view" id="view-case-studies"></section>
+    <section class="view" id="view-blog"></section>
+    <section class="view" id="view-lead-magnets"></section>
+    <section class="view" id="view-whatsapp"></section>
+    <section class="view" id="view-gbp"></section>
+    <section class="view" id="view-donations"></section>
+    <section class="view" id="view-page-variants"></section>
   </main>
 </div>
 <script src="assets/admin.js"></script>

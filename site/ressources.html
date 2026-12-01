@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ressources gratuites — Zile Group</title>
+<meta name="description" content="Guides, checklists et ebooks gratuits sur le marketing digital, l'automatisation IA et le développement — depuis Haïti.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.res-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; margin-top:20px; }
+.res-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:22px; }
+.res-card .type-badge{ font-family:var(--mono); font-size:11px; color:var(--gold); text-transform:uppercase; }
+.res-card h3{ font-family:var(--display); font-size:17px; margin:8px 0; }
+.res-card p{ color:var(--text-muted); font-size:13.5px; margin-bottom:16px; }
+.res-unlock-form{ display:none; }
+.res-unlock-form.active{ display:block; }
+.res-unlock-form input{ width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:13.5px; margin-bottom:8px; }
+.res-success{ display:none; font-size:13px; color:var(--ok, #3ddc97); }
+.res-error{ display:none; font-size:13px; color:#ff6161; margin-top:6px; }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html" data-i18n="nav.marketing">Marketing</a>
+      <a href="automation.html" data-i18n="nav.automation">Automatisation</a>
+      <a href="dev.html" data-i18n="nav.dev">Développement</a>
+      <a href="blog.html" data-i18n="nav.blog">Blog</a>
+      <a href="ressources.html" style="color:var(--gold)" data-i18n="nav.resources">Ressources</a>
+      <a href="contact.html" data-i18n="nav.contact">Nous contacter</a>
+    </div>
+    <div class="lang-switch">
+      <button data-lang="fr">FR</button>
+      <button data-lang="en">EN</button>
+      <button data-lang="es">ES</button>
+    </div>
+  </div>
+</nav>
+
+<header style="padding:70px 0 20px; text-align:center;">
+  <div class="wrap" style="max-width:640px; margin:0 auto;">
+    <p class="eyebrow" data-i18n="res.eyebrow">Ressources gratuites</p>
+    <h1 style="font-size:clamp(26px,4vw,38px); margin-top:12px;" data-i18n="res.h1">Guides et checklists, gratuits et concrets</h1>
+    <p style="margin-top:14px; color:var(--text-muted);" data-i18n="res.p">Laisse ton e-mail pour débloquer le téléchargement — aucune carte bancaire, aucun piège.</p>
+  </div>
+</header>
+
+<section class="section" style="padding-top:10px;">
+  <div class="wrap">
+    <div class="res-grid" id="res-grid"></div>
+    <p class="empty" id="res-empty" style="display:none; text-align:center; color:var(--text-muted);" data-i18n="res.empty">Aucune ressource disponible pour l'instant.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-i18n="footer.tagline">Marketing de performance & automatisation IA, depuis Haïti.</span>
+    <span style="display:flex; gap:16px; flex-wrap:wrap;">
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="blog.html" data-i18n="nav.blog">Blog</a>
+      <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
+    </span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/i18n.js"></script>
+<script src="assets/ressources.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

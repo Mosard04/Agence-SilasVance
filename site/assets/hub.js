@@ -109,18 +109,43 @@ async function rEscrow() {
   } catch (e) { fail('#view', e); }
 }
 
-/* Abonnement : prix et liens de paiement viennent du serveur (config/hubConfig.js) */
+const PROVIDER_LABEL = { stripe: 'Carte bancaire', paypal: 'PayPal', moncash: 'MonCash', natcash: 'Natcash' };
+
+/* Bannière de retour après un aller-retour PayPal/MonCash/Natcash (?plan=...) —
+   purement visuelle, le vrai statut vient de /plans (me.plan), jamais de l'URL. */
+function planBanner() {
+  const v = new URLSearchParams(location.search).get('plan');
+  const msg = { success: 'Paiement reçu — ton palier est activé !', cancelled: 'Paiement annulé.', failed: 'Le paiement n’a pas pu être confirmé — réessaie.', unknown: 'Impossible de confirmer ce paiement.' }[v];
+  return msg ? `<div class="card" style="border-color:var(${v === 'success' ? '--ok' : '--red'})"><p>${esc(msg)}</p></div>` : '';
+}
+
+/* Abonnement : prix viennent du serveur (config/hubConfig.js), passerelles actives aussi */
 async function rPlan() {
   try {
-    const { plans } = await api('/plans');
-    V(`<div class="card"><h2>Abonnement</h2><p class="mut">Ton palier actuel : <b>${esc(me.plan)}</b>. Le palier est activé dès confirmation du paiement.</p><div id="p_msg"></div></div><div class="grid">${plans.map(p => `<div class="card"><h3>${esc(p.label)}</h3><div class="big" style="font-size:30px">${p.price === 0 ? '0 $' : p.price.toFixed(2).replace('.00', '') + ' $'}<span class="mut" style="font-size:14px">${p.price ? ' / mois' : ''}</span></div><ul class="mut" style="padding-left:18px">${p.features.map(f => `<li>${esc(f)}</li>`).join('')}</ul>${p.key === 'free' ? '' : me.plan === p.key ? '<span class="tag">Actif</span>' : `<button class="p" data-p="${esc(p.key)}" data-l="${esc(p.payLink || '')}">${p.payLink ? 'Payer et activer' : 'Demander ce palier'}</button>`}</div>`).join('')}</div>`);
+    const { plans, paymentProviders } = await api('/plans');
+    const providers = paymentProviders || {};
+    V(`${planBanner()}<div class="card"><h2>Abonnement</h2><p class="mut">Ton palier actuel : <b>${esc(me.plan)}</b>. Le palier est activé dès confirmation du paiement.</p><div id="p_msg"></div></div><div class="grid">${plans.map(p => `<div class="card"><h3>${esc(p.label)}</h3><div class="big" style="font-size:30px">${p.price === 0 ? '0 $' : p.price.toFixed(2).replace('.00', '') + ' $'}<span class="mut" style="font-size:14px">${p.price ? ' / mois' : ''}</span></div><ul class="mut" style="padding-left:18px">${p.features.map(f => `<li>${esc(f)}</li>`).join('')}</ul>${p.key === 'free' ? '' : me.plan === p.key ? '<span class="tag">Actif</span>' : `
+      <div>${Object.keys(PROVIDER_LABEL).filter(k => providers[k]).map(k => `<button class="s" data-pay="${esc(k)}" data-plan="${esc(p.key)}">Payer — ${PROVIDER_LABEL[k]}</button>`).join('')}</div>
+      <button class="s" style="background:var(--chip);" data-request="${esc(p.key)}">Demander ce palier (autre moyen de paiement)</button>
+    `}</div>`).join('')}</div>`);
     $('#view').onclick = async e => {
-      const p = e.target.dataset.p; if (!p) return;
-      try {
-        const r = await api('/plan/request', { plan: p }), l = e.target.dataset.l;
-        if (l) { location.href = l + (l.includes('?') ? '&' : '?') + 'client_reference_id=' + me.id + '&prefilled_email=' + encodeURIComponent(me.email); return; }
-        $('#p_msg').innerHTML = `<p>${esc(r.message)}</p>`;
-      } catch (x) { fail('#p_msg', x); }
+      const payProvider = e.target.dataset.pay, requestPlan = e.target.dataset.request;
+      if (payProvider) {
+        const plan = e.target.dataset.plan;
+        e.target.disabled = true;
+        try {
+          const r = await api(`/plan/pay/${payProvider}`, { plan });
+          if (r.url) { location.href = r.url; return; }
+        } catch (x) { fail('#p_msg', x); }
+        e.target.disabled = false;
+        return;
+      }
+      if (requestPlan) {
+        try {
+          const r = await api('/plan/request', { plan: requestPlan });
+          $('#p_msg').innerHTML = `<p>${esc(r.message)}</p>`;
+        } catch (x) { fail('#p_msg', x); }
+      }
     };
   } catch (e) { fail('#view', e); }
 }

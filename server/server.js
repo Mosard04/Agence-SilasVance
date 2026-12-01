@@ -12,6 +12,14 @@ const portalRoutes = require('./routes/portal');
 const invoiceRoutes = require('./routes/invoices');
 const walletRoutes = require('./routes/wallet');
 const leadsRoutes = require('./routes/leads');
+const quotesRoutes = require('./routes/quotes');
+const documentsRoutes = require('./routes/documents');
+const escrowRoutes = require('./routes/escrow');
+const blogRoutes = require('./routes/blog');
+const leadMagnetsRoutes = require('./routes/leadMagnets');
+const donationsRoutes = require('./routes/donations');
+const pageVariantsRoutes = require('./routes/pageVariants');
+const ah = require('./lib/asyncRoute');
 const auditRoutes = require('./routes/audit');
 const statsRoutes = require('./routes/stats');
 const partnerAuthRoutes = require('./routes/partnerAuth');
@@ -104,6 +112,27 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), asyn
       // idempotent, donc un webhook Stripe renvoyé deux fois ne crédite jamais deux fois.
       const walletLib = require('./lib/wallet');
       await walletLib.completeTopup(Number(meta.walletTopupId));
+    } else if (meta.purpose === 'creator_plan' && meta.subscriptionId) {
+      // Palier Hub Créateurs (voir lib/creatorPlans.js) — idempotent : si déjà
+      // activé (status != 'pending_payment'), ne réactive rien deux fois.
+      const sub = (await db.query('SELECT * FROM subscriptions WHERE id = $1', [Number(meta.subscriptionId)])).rows[0];
+      if (sub && sub.status === 'pending_payment') {
+        const creatorPlans = require('./lib/creatorPlans');
+        await creatorPlans.activatePlan(sub.creator_id, sub.plan, session.id);
+      }
+    } else if (meta.purpose === 'donation' && meta.donationId) {
+      // Don (voir routes/donations.js) — idempotent : ne transitionne que depuis 'pending'.
+      await db.query("UPDATE donations SET status = 'completed', completed_at = now() WHERE id = $1 AND status = 'pending'", [Number(meta.donationId)]);
+    } else if (meta.purpose === 'escrow_fund' && meta.missionId) {
+      // Financement d'une mission à fonds bloqués (voir routes/escrow.js) —
+      // idempotent : ne transitionne que depuis 'published'.
+      const { rows } = await db.query(
+        "UPDATE escrow_missions SET status = 'funded', funded_at = now(), provider_ref = $2 WHERE id = $1 AND status = 'published' RETURNING id",
+        [Number(meta.missionId), session.id]
+      );
+      if (rows[0]) {
+        await db.query("INSERT INTO escrow_events (escrow_id, type, actor_role, note) VALUES ($1,'fund','brand',$2)", [rows[0].id, session.id]);
+      }
     } else {
       const invoiceId = Number(meta.invoiceId);
       if (invoiceId) {
@@ -114,6 +143,46 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), asyn
         await db.query(
           `INSERT INTO payment_events (invoice_id, provider, event_type, raw_payload) VALUES ($1,'stripe',$2,$3)`,
           [invoiceId, event.type, JSON.stringify({ sessionId: session.id, paymentStatus: session.payment_status })]
+        );
+      }
+    }
+  }
+  res.json({ received: true });
+});
+
+// ---- Webhook WhatsApp Business Cloud API (Meta) — voir lib/whatsapp.js.
+// GET : challenge de vérification (posé une seule fois dans le tableau de bord
+// développeur Meta). POST : notifications de messages entrants, signature
+// X-Hub-Signature-256 vérifiée sur le corps BRUT avant tout JSON.parse —
+// jamais confiance dans un webhook qui ne la fournit pas ou ne correspond pas.
+app.get('/api/webhooks/whatsapp', async (req, res) => {
+  const whatsapp = require('./lib/whatsapp');
+  const challenge = await whatsapp.verifyWebhookChallenge({
+    mode: req.query['hub.mode'], verifyToken: req.query['hub.verify_token'], challenge: req.query['hub.challenge'],
+  });
+  if (challenge == null) return res.status(403).send('forbidden');
+  res.status(200).send(challenge);
+});
+
+app.post('/api/webhooks/whatsapp', express.raw({ type: 'application/json' }), async (req, res) => {
+  const whatsapp = require('./lib/whatsapp');
+  const valid = await whatsapp.isValidSignature(req.body, req.headers['x-hub-signature-256']);
+  if (!valid) {
+    console.warn('  ⚠️  Webhook WhatsApp rejeté (signature invalide ou non configuré).');
+    return res.status(403).send('signature invalide');
+  }
+  const db = require('./db');
+  let payload;
+  try { payload = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).send('payload invalide'); }
+
+  for (const entry of payload.entry || []) {
+    for (const change of entry.changes || []) {
+      const value = change.value || {};
+      for (const msg of value.messages || []) {
+        await db.query(
+          `INSERT INTO whatsapp_messages (direction, wa_message_id, from_number, to_number, body, raw_payload)
+           VALUES ('inbound',$1,$2,$3,$4,$5)`,
+          [msg.id, msg.from, (value.metadata && value.metadata.display_phone_number) || '', (msg.text && msg.text.body) || '', JSON.stringify(msg)]
         );
       }
     }
@@ -152,6 +221,8 @@ app.use('/api/stats/counters', sec.publicCache(30));
 app.use('/api/creators/showcase', sec.publicCache(60));
 app.use('/api/creator-applications/count', sec.publicCache(60));
 app.use('/api/leads/count', sec.publicCache(60));
+app.use('/api/quotes/config', sec.publicCache(300));
+app.use('/api/blog', sec.publicCache(120));
 app.use('/api/audit/count', sec.publicCache(60));
 app.use('/api/hub/plans', sec.publicCache(300));
 
@@ -176,6 +247,13 @@ app.use('/api/portal', portalRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/leads', leadsRoutes);
+app.use('/api/quotes', quotesRoutes);
+app.use('/api/documents', documentsRoutes);
+app.use('/api/escrow', escrowRoutes);
+app.use('/api/donations', donationsRoutes);
+app.use('/api/page-variants', pageVariantsRoutes);
+app.use('/api/blog', blogRoutes);
+app.use('/api/lead-magnets', leadMagnetsRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/partner-auth', partnerAuthRoutes);
@@ -277,6 +355,11 @@ app.get('/api/demo-diagnostic/:id', (req, res) => {
 
   doc.end();
 });
+
+// ---- Blog : article rendu HTML côté serveur (vraies balises meta dans le HTML
+// initial, contrairement au reste du site vitrine en JS côté client — voir
+// routes/blog.js). Monté AVANT express.static pour avoir priorité sur /blog.html. ----
+app.get('/blog/:slug', ah(blogRoutes.renderPostPage));
 
 // ---- Static sites ----
 // En-têtes pensés pour qu'un CDN (Cloudflare, etc.) mis devant le site plus tard

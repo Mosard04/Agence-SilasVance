@@ -256,6 +256,32 @@ const BLUEPRINTS = {
       { daysFromNow: 30, content: 'Bilan du premier mois' },
     ],
   },
+  'educatif': {
+    label: 'Éducatif',
+    projects: [
+      {
+        name: 'Inscriptions & admissions', branch: 'automation', status: 'in_progress',
+        deliverables: [
+          'Audit du parcours actuel de candidature/inscription',
+          'Relances automatiques (email + WhatsApp) des dossiers incomplets',
+          'Tableau de bord de suivi des inscriptions par statut',
+        ],
+      },
+      {
+        name: 'Visibilité & recrutement d\'élèves/étudiants', branch: 'marketing', status: 'todo',
+        deliverables: [
+          'Audit de la présence en ligne actuelle (site, réseaux, avis)',
+          'Plan de contenu (portes ouvertes, témoignages, résultats) sur 30 jours',
+          'Campagne ciblée pour la prochaine période d\'admission',
+        ],
+      },
+    ],
+    calendarItems: [
+      { daysFromNow: 3, content: 'Appel de lancement — présentation du plan éducatif' },
+      { daysFromNow: 7, content: 'Mise en service des relances automatiques d\'inscription' },
+      { daysFromNow: 30, content: 'Bilan du premier mois' },
+    ],
+  },
 };
 
 function listSectors() {

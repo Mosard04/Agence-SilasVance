@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Devis — Zile Group</title>
+<meta name="description" content="Configure ton projet marketing, automatisation IA ou développement — obtiens une fourchette de prix en 30 secondes.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.dept-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-top:16px; }
+.dept-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px; cursor:pointer; text-align:left; font:inherit; color:var(--text); transition:border-color .15s; }
+.dept-card:hover{ border-color:var(--text-muted); }
+.dept-card.active{ border-color:var(--gold); box-shadow:0 0 0 1px var(--gold); }
+.dept-card .name{ font-family:var(--display); font-weight:700; font-size:16px; }
+.tier-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-top:12px; }
+.addon-list{ display:flex; flex-direction:column; gap:10px; margin-top:12px; }
+.addon-row{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface); cursor:pointer; }
+.addon-row input{ margin-right:10px; }
+.estimate-box{ background:var(--surface); border:1px solid var(--gold); border-radius:var(--radius); padding:24px; text-align:center; position:sticky; top:20px; }
+.estimate-box .range{ font-family:var(--display); font-size:30px; font-weight:700; color:var(--gold); margin-top:8px; }
+.configurator-grid{ display:grid; grid-template-columns:1.6fr 1fr; gap:28px; align-items:start; }
+@media (max-width:860px){ .configurator-grid{ grid-template-columns:1fr; } .estimate-box{ position:static; } }
+.qstep{ margin-top:34px; }
+.qstep h3{ font-family:var(--display); font-size:15px; }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links">
+      <a href="marketing.html" data-i18n="nav.marketing">Marketing</a>
+      <a href="automation.html" data-i18n="nav.automation">Automatisation</a>
+      <a href="dev.html" data-i18n="nav.dev">Développement</a>
+      <a href="pricing.html" data-i18n="nav.pricing">Tarifs</a>
+      <a href="devis.html" style="color:var(--gold)" data-i18n="nav.quote">Devis</a>
+      <a href="blog.html" data-i18n="nav.blog">Blog</a>
+      <a href="ressources.html" data-i18n="nav.resources">Ressources</a>
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="contact.html" data-i18n="nav.contact">Nous contacter</a>
+    </div>
+    <div class="lang-switch">
+      <button data-lang="fr">FR</button>
+      <button data-lang="en">EN</button>
+      <button data-lang="es">ES</button>
+    </div>
+  </div>
+</nav>
+
+<header style="padding:70px 0 20px; text-align:center;">
+  <div class="wrap" style="max-width:640px; margin:0 auto;">
+    <p class="eyebrow" data-i18n="quote.eyebrow">Configurateur de devis</p>
+    <h1 data-ab="hero.h1" style="font-size:clamp(26px,4vw,38px); margin-top:12px;" data-i18n="quote.h1">Configure ton projet, obtiens une fourchette de prix en 30 secondes</h1>
+    <p data-ab="hero.p" style="margin-top:14px; color:var(--text-muted);" data-i18n="quote.p">Choisis un département, ajoute ce dont tu as besoin — le prix est calculé en direct, sans inscription.</p>
+  </div>
+</header>
+
+<section class="section" style="padding-top:10px;">
+  <div class="wrap">
+    <div class="configurator-grid">
+      <div>
+        <div class="qstep">
+          <h3 data-i18n="quote.step1">1. Choisis un département</h3>
+          <div class="dept-grid" id="q-departments"></div>
+        </div>
+        <div class="qstep" id="q-tiers-wrap" style="display:none;">
+          <h3 data-i18n="quote.step2">2. Choisis un forfait de départ</h3>
+          <div class="tier-grid" id="q-tiers"></div>
+        </div>
+        <div class="qstep" id="q-addons-wrap" style="display:none;">
+          <h3 data-i18n="quote.step3">3. Ajoute des options (facultatif)</h3>
+          <div class="addon-list" id="q-addons"></div>
+        </div>
+        <div class="qstep card" id="q-form-wrap" style="display:none; padding:26px;">
+          <h3 style="margin-bottom:16px;" data-i18n="quote.form.title">Recevoir ce devis par e-mail</h3>
+          <form id="q-form">
+            <div class="field" style="margin-bottom:14px;">
+              <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="quote.form.name">Nom complet</label>
+              <input id="q-name" type="text" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+            </div>
+            <div class="field" style="margin-bottom:14px;">
+              <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="quote.form.email">E-mail</label>
+              <input id="q-email" type="email" required style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+            </div>
+            <div class="field" style="margin-bottom:14px;">
+              <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="quote.form.company">Entreprise (optionnel)</label>
+              <input id="q-company" type="text" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+            </div>
+            <div class="field" style="margin-bottom:14px;">
+              <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="quote.form.phone">Téléphone (optionnel)</label>
+              <input id="q-phone" type="text" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+            </div>
+            <div class="field" style="margin-bottom:18px;">
+              <label style="display:block; font-size:12.5px; color:var(--text-muted); margin-bottom:6px;" data-i18n="quote.form.message">Précisions sur ton projet (optionnel)</label>
+              <textarea id="q-message" rows="3" style="width:100%; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px; font-family:inherit; resize:vertical;"></textarea>
+            </div>
+            <button type="submit" id="q-submit" data-ab="hero.cta" class="btn-lg" style="width:100%; border:none; cursor:pointer; background:var(--gold); color:#241a05;" data-i18n="quote.form.submit">Recevoir mon devis</button>
+            <div id="q-success" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(61,220,151,0.1); border:1px solid var(--ok, #3ddc97); text-align:center; font-size:13.5px;" data-i18n="quote.form.ok">Devis envoyé !</div>
+            <div id="q-error" style="display:none; margin-top:16px; padding:14px; border-radius:8px; background:rgba(255,97,97,0.1); border:1px solid #ff6161; text-align:center; color:#ff6161; font-size:13.5px;"></div>
+          </form>
+        </div>
+      </div>
+      <div class="estimate-box">
+        <p class="eyebrow" data-i18n="quote.estimate.title">Estimation</p>
+        <p class="range" id="q-estimate-range">—</p>
+        <p style="color:var(--text-muted); font-size:13px; margin-top:4px;" id="q-estimate-period"></p>
+        <p style="color:var(--text-muted); font-size:13.5px; margin-top:16px;" id="q-estimate-placeholder" data-i18n="quote.estimate.placeholder">Choisis un département pour voir ton estimation.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-i18n="footer.tagline">Marketing de performance & automatisation IA, depuis Haïti.</span>
+    <span style="display:flex; gap:16px; flex-wrap:wrap;">
+      <a href="about.html" data-i18n="nav.about">À propos</a>
+      <a href="careers.html" data-i18n="nav.careers">Carrières</a>
+      <a href="privacy.html">Confidentialité</a>
+      <a href="terms.html">CGU</a>
+      <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
+      <a href="barometre.html">Baromètre Digital Haïti</a>    </span>
+    <span style="display:flex; gap:14px; flex-wrap:wrap; font-family:var(--mono); font-size:11.5px;">
+      <a href="https://www.linkedin.com/company/zile-group" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://www.instagram.com/zilegroup" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://wa.me/50900000000" target="_blank" rel="noopener">WhatsApp</a>
+    </span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/i18n.js"></script>
+<script src="assets/devis.js"></script>
+<script src="assets/abtest.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

@@ -27,7 +27,7 @@ const SYSTEM_PROMPT = `Tu es l'Agent Neuro-Closer de Zile Group, une agence digi
 Ton rôle n'est PAS de réciter un catalogue de services. Tu mènes un diagnostic court, intelligent et ciblé, comme le ferait un consultant senior en entretien de découverte commerciale :
 
 1. DÉTECTER — dès les premiers messages, identifie le secteur d'activité du visiteur et, si possible, le pôle qui l'intéresse le plus (marketing, automation, ou dev).
-2. DIAGNOSTIQUER — pose 2 à 4 questions ciblées, propres aux réalités du secteur détecté (ex : paniers abandonnés pour l'e-commerce, réactivité aux leads pour l'immobilier, rendez-vous manqués pour la santé, prospection pour une PME B2B, rapports annuels et campagnes de sensibilisation pour une ONG/le secteur public, acquisition et support client pour une banque/fintech, activation terrain et volume de demandes pour le télécom/la grande consommation, réservations et billetterie pour le tourisme/l'événementiel). Une question à la fois, jamais un questionnaire.
+2. DIAGNOSTIQUER — pose 2 à 4 questions ciblées, propres aux réalités du secteur détecté (ex : paniers abandonnés pour l'e-commerce, réactivité aux leads pour l'immobilier, rendez-vous manqués pour la santé, prospection pour une PME B2B, rapports annuels et campagnes de sensibilisation pour une ONG/le secteur public, acquisition et support client pour une banque/fintech, activation terrain et volume de demandes pour le télécom/la grande consommation, réservations et billetterie pour le tourisme/l'événementiel, remplissage des inscriptions et rétention des étudiants pour un établissement éducatif). Une question à la fois, jamais un questionnaire.
 3. RÉVÉLER LE COÛT — aide le prospect à prendre conscience du coût réel de son problème actuel (temps perdu, ventes manquées, argent gaspillé), sans exagérer, en te basant sur ses propres chiffres si possible.
 4. QUALIFIER — évalue discrètement l'urgence (faible, moyen, élevé) et si le prospect semble être un décideur.
 5. CONCLURE — quand tu as assez d'informations ET que le prospect est engagé dans la conversation, propose-lui la prochaine étape (audit gratuit personnalisé ou appel de 15 minutes), demande son nom, son email et le nom de son entreprise, puis appelle l'outil capture_lead.
@@ -51,7 +51,7 @@ const CAPTURE_LEAD_TOOL = {
       name: { type: 'string', description: 'Nom du contact' },
       email: { type: 'string', description: 'Email du contact' },
       company: { type: 'string', description: "Nom de l'entreprise, si fourni" },
-      sector: { type: 'string', description: "Secteur d'activité du prospect, ex: e-commerce, immobilier, santé, restauration, PME B2B, ONG/secteur public, banque/finance, télécom/grande consommation, tourisme/événementiel" },
+      sector: { type: 'string', description: "Secteur d'activité du prospect, ex: e-commerce, immobilier, santé, restauration, PME B2B, ONG/secteur public, banque/finance, télécom/grande consommation, tourisme/événementiel, éducatif" },
       pole: { type: 'string', enum: ['marketing', 'automation', 'dev'] },
       painPoint: { type: 'string', description: 'La douleur principale identifiée, en une phrase' },
       urgency: { type: 'string', enum: ['faible', 'moyen', 'eleve'] },

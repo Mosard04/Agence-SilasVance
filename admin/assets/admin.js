@@ -33,6 +33,29 @@ async function aPatch(path, body) {
 async function aDelete(path) {
   return aSend("DELETE", path);
 }
+// Upload multipart (FormData) — jamais de Content-Type manuel, le navigateur
+// doit poser lui-même la frontière multipart/form-data.
+async function aUpload(path, formData) {
+  const res = await fetch(`${API}/${ADMIN_PATH}${path}`, { method: "POST", credentials: "include", body: formData });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+// Hub Créateurs — API admin dédiée (voir routes/hubAdmin.js), montée sous un
+// préfixe différent (/api/{ADMIN_PATH}-hub) mais protégée par la MÊME session
+// admin (même cookie, même middleware requireAdminAuth).
+async function hGet(path) {
+  const res = await fetch(`${API}/${ADMIN_PATH}-hub${path}`, { credentials: "include" });
+  if (!res.ok) return null;
+  return res.json();
+}
+async function hPost(path, body) {
+  const res = await fetch(`${API}/${ADMIN_PATH}-hub${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
 async function aSend(method, path, body) {
   const res = await fetch(`${API}/${ADMIN_PATH}${path}`, {
     method, headers: { "Content-Type": "application/json" }, credentials: "include",
@@ -94,9 +117,11 @@ function loadView(view) {
   stopAllPolling();
   if (view === "overview") renderOverview();
   else if (view === "leads") renderLeads();
+  else if (view === "quotes") renderQuotes();
   else if (view === "audits") renderAudits();
   else if (view === "agencies") renderAgencies();
   else if (view === "clients") renderClients();
+  else if (view === "documents") renderDocuments();
   else if (view === "churn-risk") renderChurnRisk();
   else if (view === "b2b-prospecting") renderB2bProspecting();
   else if (view === "partners") renderPartners();
@@ -108,6 +133,7 @@ function loadView(view) {
   else if (view === "subscriptions") renderSubscriptions();
   else if (view === "creators") renderCreatorApplications();
   else if (view === "missions") renderMissions();
+  else if (view === "hub-creators") renderHubCreators();
   else if (view === "counters") renderCounters();
   else if (view === "videos") renderVideoQueue();
   else if (view === "security") renderSecurity();
@@ -120,6 +146,12 @@ function loadView(view) {
   else if (view === "appointments") renderAppointments();
   else if (view === "rag") renderRag();
   else if (view === "case-studies") renderCaseStudies();
+  else if (view === "blog") renderBlog();
+  else if (view === "lead-magnets") renderLeadMagnets();
+  else if (view === "whatsapp") renderWhatsapp();
+  else if (view === "gbp") renderGbp();
+  else if (view === "donations") renderDonationPages();
+  else if (view === "page-variants") renderPageVariants();
 }
 
 async function renderRag() {
@@ -948,6 +980,667 @@ async function renderLeads() {
   });
 }
 
+const QUOTE_STATUS_LABEL = { new: 'Nouveau', contacted: 'Contacté', converted: 'Converti', declined: 'Décliné' };
+const QUOTE_DEPT_LABEL = { marketing: 'Marketing', automation: 'Automatisation IA & CRM', dev: 'Développement' };
+
+async function renderQuotes() {
+  const el = document.getElementById("view-quotes");
+  el.innerHTML = `<div class="topbar"><h1>Devis (configurateur public)</h1></div><p class="meta" style="margin-bottom:14px;">Chaque ligne vient du configurateur de devis sur le site (site/devis.html) — le prix affiché est celui calculé par le serveur, jamais celui envoyé par le navigateur.</p><div class="card" style="padding:0; overflow:hidden;"><table><thead><tr><th>Date</th><th>Nom</th><th>Email</th><th>Département</th><th>Forfait</th><th>Options</th><th>Estimation</th><th>Statut</th></tr></thead><tbody id="quotes-rows"></tbody></table></div><div class="empty" id="quotes-empty" style="display:none;">Aucun devis pour l'instant.</div>`;
+  const rows = await aGet("/quotes");
+  if (!rows || rows.length === 0) { document.getElementById("quotes-empty").style.display = "block"; return; }
+  document.getElementById("quotes-rows").innerHTML = rows.map(q => {
+    const addons = Array.isArray(q.addon_keys) ? q.addon_keys : JSON.parse(q.addon_keys || "[]");
+    const period = q.billing_period === "monthly" ? "/mois" : " (projet unique)";
+    return `
+    <tr>
+      <td>${new Date(q.created_at).toLocaleDateString("fr-FR")}</td>
+      <td>${esc(q.name)}${q.company ? ` <span class="meta">(${esc(q.company)})</span>` : ""}</td>
+      <td>${esc(q.email)}${q.phone ? ` <span class="meta">· ${esc(q.phone)}</span>` : ""}</td>
+      <td>${QUOTE_DEPT_LABEL[q.department] || q.department}</td>
+      <td>${esc(q.tier_key)}</td>
+      <td>${addons.length ? addons.map(esc).join(", ") : "—"}</td>
+      <td>$${Number(q.estimated_min_usd).toFixed(0)}–$${Number(q.estimated_max_usd).toFixed(0)}${period}</td>
+      <td>
+        <select data-quote-status="${q.id}" style="background:var(--surface-2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:12.5px;">
+          ${Object.entries(QUOTE_STATUS_LABEL).map(([k, l]) => `<option value="${k}" ${q.status === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+      </td>
+    </tr>
+  `; }).join("");
+
+  document.getElementById("quotes-rows").addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-quote-status]");
+    if (!sel) return;
+    await aPost(`/quotes/${sel.dataset.quoteStatus}/status`, { status: sel.value });
+  });
+}
+
+// Blog/SEO (voir migrations/036_blog.sql, routes/blog.js, server.js GET /blog/:slug
+// pour le rendu public). Un seul formulaire sert à la fois à créer et à éditer :
+// cliquer "Modifier" sur une ligne le pré-remplit et bascule editingId.
+let blogEditingId = null;
+
+async function renderBlog() {
+  const el = document.getElementById("view-blog");
+  el.innerHTML = `
+    <div class="topbar"><h1>Blog (SEO)</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Chaque article publié est rendu en HTML côté serveur avec de vraies balises meta (titre, description, Open Graph) — indexable même par un robot qui n'exécute pas JavaScript.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;" id="blog-form-title">Nouvel article</h3>
+      <div class="form-grid">
+        <div class="field span-2"><label>Titre</label><input id="bl-title"></div>
+        <div class="field"><label>Slug (optionnel — généré depuis le titre sinon)</label><input id="bl-slug" placeholder="mon-article"></div>
+        <div class="field"><label>Statut</label><select id="bl-status"><option value="draft">Brouillon</option><option value="published">Publié</option></select></div>
+        <div class="field span-2"><label>Extrait (liste des articles)</label><input id="bl-excerpt" maxlength="300"></div>
+        <div class="field"><label>Image de couverture (URL, optionnel)</label><input id="bl-cover"></div>
+        <div class="field"><label>Auteur</label><input id="bl-author" placeholder="Zile Group"></div>
+        <div class="field"><label>Meta titre SEO (optionnel)</label><input id="bl-meta-title" maxlength="200"></div>
+        <div class="field"><label>Meta description SEO (optionnel)</label><input id="bl-meta-desc" maxlength="300"></div>
+        <div class="field span-2"><label>Contenu (HTML)</label><textarea id="bl-body" rows="10" placeholder="&lt;p&gt;Premier paragraphe...&lt;/p&gt;&lt;h2&gt;Sous-titre&lt;/h2&gt;&lt;p&gt;...&lt;/p&gt;"></textarea></div>
+      </div>
+      <button class="btn" id="bl-submit" style="width:auto; padding:11px 22px;">Publier / enregistrer</button>
+      <button class="dl-btn" id="bl-cancel-edit" style="margin-left:8px; display:none;">Annuler l'édition</button>
+      <p class="form-msg" id="bl-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Titre</th><th>Statut</th><th>Publié le</th><th>Action</th></tr></thead><tbody id="bl-rows"></tbody></table>
+    </div>
+    <div class="empty" id="bl-empty" style="display:none;">Aucun article pour l'instant.</div>
+  `;
+
+  function resetForm() {
+    blogEditingId = null;
+    document.getElementById("blog-form-title").textContent = "Nouvel article";
+    ["title", "slug", "excerpt", "cover", "author", "meta-title", "meta-desc", "body"].forEach(f => document.getElementById(`bl-${f}`).value = "");
+    document.getElementById("bl-status").value = "draft";
+    document.getElementById("bl-cancel-edit").style.display = "none";
+  }
+
+  async function loadRows() {
+    const rows = await aGet("/blog-posts");
+    const empty = document.getElementById("bl-empty");
+    empty.style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("bl-rows").innerHTML = (rows || []).map(p => `
+      <tr>
+        <td>${esc(p.title)}${p.status === "published" ? ` <a href="/blog/${esc(p.slug)}" target="_blank" class="meta">(voir)</a>` : ""}</td>
+        <td><span class="badge ${p.status === "published" ? "ok" : "pending"}">${p.status === "published" ? "Publié" : "Brouillon"}</span></td>
+        <td>${p.published_at ? new Date(p.published_at).toLocaleDateString("fr-FR") : "—"}</td>
+        <td style="white-space:nowrap;">
+          <button class="dl-btn" data-edit-post='${JSON.stringify(p).replace(/'/g, "&#39;")}'>Modifier</button>
+          <button class="dl-btn" style="margin-left:4px;" data-delete-post="${p.id}">Supprimer</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  await loadRows();
+
+  document.getElementById("bl-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("bl-msg");
+    const payload = {
+      title: document.getElementById("bl-title").value,
+      slug: document.getElementById("bl-slug").value,
+      excerpt: document.getElementById("bl-excerpt").value,
+      coverImageUrl: document.getElementById("bl-cover").value,
+      author: document.getElementById("bl-author").value,
+      metaTitle: document.getElementById("bl-meta-title").value,
+      metaDescription: document.getElementById("bl-meta-desc").value,
+      bodyHtml: document.getElementById("bl-body").value,
+      status: document.getElementById("bl-status").value,
+    };
+    const { ok, data } = blogEditingId ? await aPost(`/blog-posts/${blogEditingId}`, payload) : await aPost("/blog-posts", payload);
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = blogEditingId ? "Article mis à jour." : "Article créé.";
+      resetForm();
+      loadRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = data.error === "missing_fields" ? "Titre et contenu requis." : "Erreur — vérifie les champs.";
+    }
+  });
+
+  document.getElementById("bl-cancel-edit").addEventListener("click", resetForm);
+
+  document.getElementById("bl-rows").addEventListener("click", async (e) => {
+    const editBtn = e.target.closest("[data-edit-post]");
+    if (editBtn) {
+      const p = JSON.parse(editBtn.dataset.editPost);
+      blogEditingId = p.id;
+      document.getElementById("blog-form-title").textContent = `Modifier : ${p.title}`;
+      document.getElementById("bl-title").value = p.title;
+      document.getElementById("bl-slug").value = p.slug;
+      document.getElementById("bl-excerpt").value = p.excerpt || "";
+      document.getElementById("bl-cover").value = p.cover_image_url || "";
+      document.getElementById("bl-author").value = p.author || "";
+      document.getElementById("bl-meta-title").value = p.meta_title || "";
+      document.getElementById("bl-meta-desc").value = p.meta_description || "";
+      document.getElementById("bl-body").value = p.body_html || "";
+      document.getElementById("bl-status").value = p.status;
+      document.getElementById("bl-cancel-edit").style.display = "inline-block";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const delBtn = e.target.closest("[data-delete-post]");
+    if (delBtn) {
+      if (!confirm("Supprimer définitivement cet article ?")) return;
+      await aDelete(`/blog-posts/${delBtn.dataset.deletePost}`);
+      loadRows();
+    }
+  });
+}
+
+const LEAD_MAGNET_TYPE_LABEL = { ebook: "Ebook", guide: "Guide", checklist: "Checklist", template: "Modèle" };
+
+// Lead magnets (voir migrations/037_lead_magnets.sql, routes/leadMagnets.js
+// pour le côté public) — un PDF réellement verrouillé derrière une capture
+// d'e-mail, jamais un simple lien public.
+async function renderLeadMagnets() {
+  const el = document.getElementById("view-lead-magnets");
+  el.innerHTML = `
+    <div class="topbar"><h1>Ressources (lead magnets)</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Chaque téléchargement est verrouillé derrière une capture d'e-mail — les coordonnées récoltées sont visibles ci-dessous, par ressource.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Nouvelle ressource (PDF, 25 Mo max)</h3>
+      <div class="form-grid">
+        <div class="field span-2"><label>Titre</label><input id="lm-title"></div>
+        <div class="field"><label>Type</label><select id="lm-type"><option value="ebook">Ebook</option><option value="guide">Guide</option><option value="checklist">Checklist</option><option value="template">Modèle</option></select></div>
+        <div class="field"><label>Statut</label><select id="lm-status"><option value="draft">Brouillon</option><option value="published">Publié</option></select></div>
+        <div class="field span-2"><label>Description</label><input id="lm-description" maxlength="500"></div>
+        <div class="field span-2"><label>Fichier PDF</label><input id="lm-file" type="file" accept=".pdf"></div>
+      </div>
+      <button class="btn" id="lm-submit" style="width:auto; padding:11px 22px;">Créer</button>
+      <p class="form-msg" id="lm-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Titre</th><th>Type</th><th>Statut</th><th>Téléchargements</th><th>Action</th></tr></thead><tbody id="lm-rows"></tbody></table>
+    </div>
+    <div class="empty" id="lm-empty" style="display:none;">Aucune ressource pour l'instant.</div>
+  `;
+
+  async function loadRows() {
+    const rows = await aGet("/lead-magnets");
+    document.getElementById("lm-empty").style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("lm-rows").innerHTML = (rows || []).map(m => `
+      <tr>
+        <td>${esc(m.title)}</td>
+        <td>${LEAD_MAGNET_TYPE_LABEL[m.type] || m.type}</td>
+        <td><span class="badge ${m.status === "published" ? "ok" : "pending"}">${m.status === "published" ? "Publié" : "Brouillon"}</span></td>
+        <td><span class="badge pending" style="cursor:pointer;" data-toggle-leads="${m.id}">${m.downloadCount} ▾</span></td>
+        <td style="white-space:nowrap;">
+          <button class="dl-btn" data-toggle-status="${m.id}" data-status="${m.status === "published" ? "draft" : "published"}">${m.status === "published" ? "Repasser en brouillon" : "Publier"}</button>
+          <button class="dl-btn" style="margin-left:4px;" data-delete-magnet="${m.id}">Supprimer</button>
+        </td>
+      </tr>
+      <tr id="lm-leads-${m.id}" style="display:none;"><td colspan="5" style="background:var(--surface-2);" id="lm-leads-body-${m.id}"></td></tr>
+    `).join("");
+  }
+
+  await loadRows();
+
+  document.getElementById("lm-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("lm-msg");
+    const fileInput = document.getElementById("lm-file");
+    msg.style.display = "none";
+    if (!fileInput.files[0]) { msg.style.display = "block"; msg.className = "form-msg err"; msg.textContent = "Choisis un fichier PDF."; return; }
+
+    const fd = new FormData();
+    fd.append("title", document.getElementById("lm-title").value);
+    fd.append("type", document.getElementById("lm-type").value);
+    fd.append("status", document.getElementById("lm-status").value);
+    fd.append("description", document.getElementById("lm-description").value);
+    fd.append("file", fileInput.files[0]);
+
+    const { ok, data } = await aUpload("/lead-magnets", fd);
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Ressource créée.";
+      document.getElementById("lm-title").value = ""; document.getElementById("lm-description").value = ""; fileInput.value = "";
+      loadRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = data.message || "Erreur — vérifie les champs.";
+    }
+  });
+
+  document.getElementById("lm-rows").addEventListener("click", async (e) => {
+    const toggleBtn = e.target.closest("[data-toggle-status]");
+    if (toggleBtn) {
+      await aPost(`/lead-magnets/${toggleBtn.dataset.toggleStatus}/status`, { status: toggleBtn.dataset.status });
+      loadRows();
+      return;
+    }
+    const delBtn = e.target.closest("[data-delete-magnet]");
+    if (delBtn) {
+      if (!confirm("Supprimer définitivement cette ressource ?")) return;
+      await aDelete(`/lead-magnets/${delBtn.dataset.deleteMagnet}`);
+      loadRows();
+      return;
+    }
+    const leadsBtn = e.target.closest("[data-toggle-leads]");
+    if (leadsBtn) {
+      const id = leadsBtn.dataset.toggleLeads;
+      const row = document.getElementById(`lm-leads-${id}`);
+      if (row.style.display === "none") {
+        const leads = await aGet(`/lead-magnets/${id}/downloads`);
+        document.getElementById(`lm-leads-body-${id}`).innerHTML = (leads || []).length
+          ? leads.map(l => `<div style="padding:6px 0; border-bottom:1px solid var(--line);">${esc(l.name)} — ${esc(l.email)}${l.company ? ` (${esc(l.company)})` : ""} <span class="meta">${new Date(l.created_at).toLocaleDateString("fr-FR")}${l.downloaded_at ? "" : " — pas encore téléchargé"}</span></div>`).join("")
+          : `<div style="padding:6px 0; color:var(--text-muted);">Aucune capture pour l'instant.</div>`;
+        row.style.display = "table-row";
+      } else {
+        row.style.display = "none";
+      }
+    }
+  });
+}
+
+// WhatsApp Business (voir migrations/038_whatsapp.sql, lib/whatsapp.js,
+// server.js GET/POST /api/webhooks/whatsapp). Le webhook est entièrement codé
+// et actif dès que les clés sont enregistrées ici — aucune étape manuelle
+// supplémentaire côté serveur, seulement coller l'URL dans le tableau de bord
+// développeur Meta (voir message d'aide dans la carte ci-dessous).
+async function renderWhatsapp() {
+  const el = document.getElementById("view-whatsapp");
+  el.innerHTML = `
+    <div class="topbar"><h1>WhatsApp Business</h1></div>
+    <div class="card">
+      <h3 style="margin-bottom:6px;">Connexion à l'API WhatsApp Business (Meta)</h3>
+      <p class="meta" style="margin-bottom:14px;">Crée une app Meta Business, génère un token d'accès + l'identifiant du numéro (phone_number_id), puis colle l'URL <code>https://ton-domaine.com/api/webhooks/whatsapp</code> dans le tableau de bord développeur Meta avec le "Verify Token" choisi ci-dessous.</p>
+      <div id="wa-status" style="margin-bottom:14px;"></div>
+      <div class="form-grid">
+        <div class="field span-2"><label>Token d'accès</label><input id="wa-token" type="password"></div>
+        <div class="field"><label>Phone Number ID</label><input id="wa-phone-id"></div>
+        <div class="field"><label>Verify Token (à choisir, collé aussi dans Meta)</label><input id="wa-verify-token"></div>
+        <div class="field span-2"><label>App Secret (pour vérifier la signature des webhooks)</label><input id="wa-app-secret" type="password"></div>
+      </div>
+      <button class="btn" id="wa-settings-submit" style="width:auto; padding:11px 22px;">Enregistrer</button>
+      <p class="form-msg" id="wa-settings-msg"></p>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Envoyer un message de test</h3>
+      <div class="form-grid">
+        <div class="field"><label>Numéro (format international, sans +)</label><input id="wa-test-to" placeholder="50912345678"></div>
+        <div class="field span-2"><label>Message</label><input id="wa-test-body" placeholder="Bonjour, ceci est un test."></div>
+      </div>
+      <button class="dl-btn" id="wa-test-submit">Envoyer</button>
+      <p class="form-msg" id="wa-test-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Sens</th><th>De</th><th>Vers</th><th>Message</th><th>Date</th></tr></thead><tbody id="wa-rows"></tbody></table>
+    </div>
+    <div class="empty" id="wa-empty" style="display:none;">Aucun message pour l'instant.</div>
+  `;
+
+  async function loadStatus() {
+    const s = await aGet("/whatsapp-settings");
+    if (!s) return;
+    document.getElementById("wa-status").innerHTML =
+      `<span class="badge ${s.configured ? "ok" : ""}" style="margin-right:8px;">Envoi : ${s.configured ? "Configuré" : "Non configuré"}</span>` +
+      `<span class="badge ${s.webhookConfigured ? "ok" : ""}">Webhook entrant : ${s.webhookConfigured ? "Configuré" : "Non configuré"}</span>`;
+  }
+  await loadStatus();
+
+  async function loadMessages() {
+    const rows = await aGet("/whatsapp-messages");
+    document.getElementById("wa-empty").style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("wa-rows").innerHTML = (rows || []).map(m => `
+      <tr>
+        <td><span class="badge ${m.direction === "inbound" ? "ok" : "pending"}">${m.direction === "inbound" ? "Reçu" : "Envoyé"}</span></td>
+        <td>${esc(m.from_number)}</td>
+        <td>${esc(m.to_number)}</td>
+        <td style="max-width:320px;">${esc(m.body)}</td>
+        <td>${new Date(m.created_at).toLocaleString("fr-FR")}</td>
+      </tr>
+    `).join("");
+  }
+  await loadMessages();
+
+  document.getElementById("wa-settings-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("wa-settings-msg");
+    const { ok, data } = await aPost("/whatsapp-settings", {
+      accessToken: document.getElementById("wa-token").value,
+      phoneNumberId: document.getElementById("wa-phone-id").value,
+      verifyToken: document.getElementById("wa-verify-token").value,
+      appSecret: document.getElementById("wa-app-secret").value,
+    });
+    msg.style.display = "block";
+    msg.className = "form-msg " + (ok ? "ok" : "err");
+    msg.textContent = ok ? "Enregistré." : (data.error === "missing_fields" ? "Token et Phone Number ID requis." : "Erreur.");
+    if (ok) {
+      ["token", "phone-id", "verify-token", "app-secret"].forEach(f => document.getElementById(`wa-${f}`).value = "");
+      loadStatus();
+    }
+  });
+
+  document.getElementById("wa-test-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("wa-test-msg");
+    const { ok, data } = await aPost("/whatsapp-settings/test-message", {
+      to: document.getElementById("wa-test-to").value,
+      body: document.getElementById("wa-test-body").value,
+    });
+    msg.style.display = "block";
+    msg.className = "form-msg " + (ok ? "ok" : "err");
+    msg.textContent = ok ? "Message envoyé." : (data.message || "Erreur d'envoi.");
+    if (ok) { document.getElementById("wa-test-body").value = ""; loadMessages(); }
+  });
+}
+
+const STAR_LABEL = { ONE: "★", TWO: "★★", THREE: "★★★", FOUR: "★★★★", FIVE: "★★★★★", STAR_RATING_UNSPECIFIED: "—" };
+
+// Google Business Profile (voir migrations/039_google_business_profile.sql,
+// lib/googleBusinessProfile.js). Pas de sélecteur de compte/fiche automatique :
+// lister les comptes Google demande une API séparée non couverte par cette
+// itération — l'admin colle le nom de compte/fiche trouvé dans Business
+// Profile Manager, une seule fois par connexion.
+async function renderGbp() {
+  const el = document.getElementById("view-gbp");
+  el.innerHTML = `
+    <div class="topbar"><h1>Google Business Profile</h1></div>
+    <div class="card">
+      <h3 style="margin-bottom:6px;">Connexion OAuth</h3>
+      <p class="meta" style="margin-bottom:14px;">Crée des identifiants OAuth2 "Application Web" dans Google Cloud Console (API activée : Business Profile), avec comme URI de redirection autorisée <code id="gbp-redirect-hint"></code>.</p>
+      <div id="gbp-status" style="margin-bottom:14px;"></div>
+      <div class="form-grid">
+        <div class="field"><label>Client ID OAuth</label><input id="gbp-client-id"></div>
+        <div class="field"><label>Client Secret OAuth</label><input id="gbp-client-secret" type="password"></div>
+      </div>
+      <button class="btn" id="gbp-settings-submit" style="width:auto; padding:11px 22px;">Enregistrer</button>
+      <button class="dl-btn" id="gbp-connect-btn" style="margin-left:10px;">+ Connecter un compte Google</button>
+      <p class="form-msg" id="gbp-settings-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Client</th><th>Compte</th><th>Fiche</th><th>Connecté le</th><th>Action</th></tr></thead><tbody id="gbp-conn-rows"></tbody></table>
+    </div>
+    <div class="empty" id="gbp-conn-empty" style="display:none;">Aucune connexion pour l'instant.</div>
+    <div class="card" id="gbp-reviews-card" style="display:none;">
+      <h3 style="margin-bottom:14px;">Avis — <span id="gbp-reviews-title"></span></h3>
+      <div id="gbp-reviews-rows"></div>
+    </div>
+  `;
+  document.getElementById("gbp-redirect-hint").textContent = `${location.origin}/api/admin/gbp-callback`;
+
+  async function loadStatus() {
+    const s = await aGet("/gbp-settings");
+    if (!s) return;
+    document.getElementById("gbp-status").innerHTML = `<span class="badge ${s.configured ? "ok" : ""}">${s.configured ? "Configuré" : "Non configuré"}</span>`;
+  }
+  await loadStatus();
+
+  async function loadConnections() {
+    const rows = await aGet("/gbp-connections");
+    document.getElementById("gbp-conn-empty").style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("gbp-conn-rows").innerHTML = (rows || []).map(c => `
+      <tr>
+        <td>${c.client_name ? esc(c.client_name) : `<select data-set-gbp-client="${c.id}"><option value="">— choisir —</option></select>`}</td>
+        <td>${c.account_name ? esc(c.account_name) : `<input data-gbp-account="${c.id}" placeholder="accounts/1234567" style="width:140px;">`}</td>
+        <td>${c.location_name
+          ? `${esc(c.location_title || c.location_name)}`
+          : `<input data-gbp-location="${c.id}" placeholder="accounts/.../locations/..." style="width:200px;"> <button class="dl-btn" data-save-gbp-location="${c.id}">OK</button>`}</td>
+        <td>${new Date(c.created_at).toLocaleDateString("fr-FR")}</td>
+        <td style="white-space:nowrap;">
+          ${c.location_name ? `<button class="dl-btn" data-sync-gbp="${c.id}">Synchroniser les avis</button> <button class="dl-btn" data-view-gbp-reviews="${c.id}" data-title="${esc(c.location_title || c.location_name)}">Voir les avis</button>` : ""}
+          <button class="dl-btn" data-delete-gbp="${c.id}" style="background:var(--surface-2);">Supprimer</button>
+        </td>
+      </tr>
+    `).join("");
+
+    // Les <select> client restent vides par défaut (choix optionnel) — rempli
+    // paresseusement seulement si des connexions sans client existent.
+    if ((rows || []).some(c => !c.client_name)) {
+      const clients = await aGet("/clients");
+      document.querySelectorAll("[data-set-gbp-client]").forEach(sel => {
+        sel.innerHTML += (clients || []).map(cl => `<option value="${cl.id}">${esc(cl.name)}</option>`).join("");
+        sel.addEventListener("change", async () => { await aPost(`/gbp-connections/${sel.dataset.setGbpClient}/client`, { clientId: sel.value }); loadConnections(); });
+      });
+    }
+  }
+  await loadConnections();
+
+  document.getElementById("gbp-settings-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("gbp-settings-msg");
+    const { ok, data } = await aPost("/gbp-settings", {
+      clientId: document.getElementById("gbp-client-id").value,
+      clientSecret: document.getElementById("gbp-client-secret").value,
+    });
+    msg.style.display = "block";
+    msg.className = "form-msg " + (ok ? "ok" : "err");
+    msg.textContent = ok ? "Enregistré." : (data.error === "missing_fields" ? "Client ID et secret requis." : "Erreur.");
+    if (ok) { document.getElementById("gbp-client-id").value = ""; document.getElementById("gbp-client-secret").value = ""; loadStatus(); }
+  });
+
+  document.getElementById("gbp-connect-btn").addEventListener("click", async () => {
+    const data = await aGet("/gbp-connect");
+    if (data && data.url) window.location.href = data.url;
+    else alert("Configure d'abord le Client ID / Secret OAuth ci-dessus.");
+  });
+
+  document.getElementById("gbp-conn-rows").addEventListener("click", async (e) => {
+    const save = e.target.closest("[data-save-gbp-location]");
+    if (save) {
+      const id = save.dataset.saveGbpLocation;
+      const accountName = document.querySelector(`[data-gbp-account="${id}"]`).value.trim();
+      const locationName = document.querySelector(`[data-gbp-location="${id}"]`).value.trim();
+      if (!accountName || !locationName) return alert("Compte et fiche requis.");
+      const { ok, data } = await aPost(`/gbp-connections/${id}/location`, { accountName, locationName, locationTitle: locationName });
+      if (ok) loadConnections(); else alert(data.error || "Erreur.");
+      return;
+    }
+    const del = e.target.closest("[data-delete-gbp]");
+    if (del) {
+      if (!confirm("Supprimer cette connexion ?")) return;
+      await aDelete(`/gbp-connections/${del.dataset.deleteGbp}`);
+      loadConnections();
+      return;
+    }
+    const sync = e.target.closest("[data-sync-gbp]");
+    if (sync) {
+      sync.disabled = true; sync.textContent = "Synchronisation...";
+      const { ok, data } = await aPost(`/gbp-connections/${sync.dataset.syncGbp}/sync`, {});
+      alert(ok ? `${data.count} avis synchronisés.` : (data.message || "Erreur de synchronisation."));
+      sync.disabled = false; sync.textContent = "Synchroniser les avis";
+      return;
+    }
+    const view = e.target.closest("[data-view-gbp-reviews]");
+    if (view) {
+      currentGbpConnectionId = view.dataset.viewGbpReviews;
+      await loadReviews(view.dataset.viewGbpReviews, view.dataset.title);
+      return;
+    }
+    const reply = e.target.closest("[data-send-reply]");
+    if (reply) {
+      const input = document.querySelector(`[data-reply-input="${reply.dataset.sendReply}"]`);
+      const comment = input.value.trim();
+      if (!comment) return;
+      const { ok, data } = await aPost(`/gbp-reviews/${reply.dataset.sendReply}/reply`, { comment });
+      if (ok) await loadReviews(currentGbpConnectionId, document.getElementById("gbp-reviews-title").textContent);
+      else alert(data.message || "Erreur d'envoi de la réponse.");
+    }
+  });
+
+  let currentGbpConnectionId = null;
+  async function loadReviews(connectionId, title) {
+    const rows = await aGet(`/gbp-connections/${connectionId}/reviews`);
+    document.getElementById("gbp-reviews-card").style.display = "block";
+    document.getElementById("gbp-reviews-title").textContent = title;
+    document.getElementById("gbp-reviews-rows").innerHTML = (rows || []).length ? rows.map(r => `
+        <div style="padding:12px 0; border-top:1px solid var(--line);">
+          <strong>${esc(r.reviewer_name) || "Anonyme"}</strong> <span style="color:var(--gold);">${STAR_LABEL[r.star_rating] || ""}</span>
+          <p style="margin-top:4px;">${esc(r.comment)}</p>
+          ${r.reply_comment
+            ? `<p class="meta" style="margin-top:6px;">Réponse envoyée : ${esc(r.reply_comment)}</p>`
+            : `<div style="margin-top:8px; display:flex; gap:8px;"><input data-reply-input="${r.id}" placeholder="Répondre à cet avis..." style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text);"><button class="dl-btn" data-send-reply="${r.id}">Envoyer</button></div>`}
+        </div>
+      `).join("") : `<p class="meta">Aucun avis synchronisé pour l'instant.</p>`;
+  }
+}
+
+// Pages de dons (voir migrations/040_donations.sql, routes/donations.js) —
+// réutilise les 4 passerelles réelles déjà branchées, aucune activation
+// supplémentaire nécessaire ici.
+async function renderDonationPages() {
+  const el = document.getElementById("view-donations");
+  el.innerHTML = `
+    <div class="topbar"><h1>Pages de dons</h1></div>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Créer une page de don</h3>
+      <div class="form-grid">
+        <div class="field"><label>Titre</label><input id="dp-title" placeholder="ex: Aide aux sinistrés"></div>
+        <div class="field"><label>Slug (URL)</label><input id="dp-slug" placeholder="aide-sinistres"></div>
+        <div class="field span-2"><label>Description</label><textarea id="dp-description"></textarea></div>
+        <div class="field span-2"><label>Image de couverture (URL, optionnel)</label><input id="dp-cover"></div>
+        <div class="field"><label>Statut</label><select id="dp-status"><option value="draft">Brouillon</option><option value="published">Publiée</option></select></div>
+      </div>
+      <button class="btn" id="dp-submit" style="width:auto; padding:11px 22px;">Créer</button>
+      <p class="form-msg" id="dp-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Titre</th><th>Lien public</th><th>Statut</th><th>Créée le</th><th>Action</th></tr></thead><tbody id="dp-rows"></tbody></table>
+    </div>
+    <div class="empty" id="dp-empty" style="display:none;">Aucune page pour l'instant.</div>
+    <div class="card" id="dp-donations-card" style="display:none;">
+      <h3 style="margin-bottom:14px;">Dons reçus — <span id="dp-donations-title"></span></h3>
+      <div class="card" style="padding:0; overflow:hidden;"><table><thead><tr><th>Donateur</th><th>E-mail</th><th>Montant</th><th>Statut</th><th>Date</th></tr></thead><tbody id="dp-donations-rows"></tbody></table></div>
+    </div>
+  `;
+
+  async function loadPages() {
+    const rows = await aGet("/donation-pages");
+    document.getElementById("dp-empty").style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("dp-rows").innerHTML = (rows || []).map(p => `
+      <tr>
+        <td>${esc(p.title)}</td>
+        <td><a href="/don.html?slug=${encodeURIComponent(p.slug)}" target="_blank" rel="noopener">/don.html?slug=${esc(p.slug)}</a></td>
+        <td><span class="badge ${p.status === "published" ? "ok" : "pending"}">${p.status === "published" ? "Publiée" : "Brouillon"}</span></td>
+        <td>${new Date(p.created_at).toLocaleDateString("fr-FR")}</td>
+        <td style="white-space:nowrap;">
+          <button class="dl-btn" data-toggle-dp-status="${p.id}" data-status="${p.status === "published" ? "draft" : "published"}">${p.status === "published" ? "Dépublier" : "Publier"}</button>
+          <button class="dl-btn" data-view-dp-donations="${p.id}" data-title="${esc(p.title)}">Voir les dons</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+  await loadPages();
+
+  document.getElementById("dp-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("dp-msg");
+    const { ok, data } = await aPost("/donation-pages", {
+      title: document.getElementById("dp-title").value,
+      slug: document.getElementById("dp-slug").value,
+      description: document.getElementById("dp-description").value,
+      coverImageUrl: document.getElementById("dp-cover").value,
+      status: document.getElementById("dp-status").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Page créée.";
+      ["title", "slug", "description", "cover"].forEach(f => document.getElementById(`dp-${f}`).value = "");
+      loadPages();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "slug_taken" ? "Ce slug est déjà utilisé." : data.error === "missing_fields" ? "Titre et slug requis." : "Erreur.";
+    }
+  });
+
+  document.getElementById("dp-rows").addEventListener("click", async (e) => {
+    const toggle = e.target.closest("[data-toggle-dp-status]");
+    if (toggle) {
+      await aPost(`/donation-pages/${toggle.dataset.toggleDpStatus}`, { status: toggle.dataset.status });
+      loadPages();
+      return;
+    }
+    const view = e.target.closest("[data-view-dp-donations]");
+    if (view) {
+      const rows = await aGet(`/donation-pages/${view.dataset.viewDpDonations}/donations`);
+      document.getElementById("dp-donations-card").style.display = "block";
+      document.getElementById("dp-donations-title").textContent = view.dataset.title;
+      document.getElementById("dp-donations-rows").innerHTML = (rows || []).length ? rows.map(d => `
+        <tr>
+          <td>${esc(d.donor_name) || "—"}</td><td>${esc(d.donor_email)}</td><td>$${Number(d.amount_usd).toFixed(2)}${d.payment_provider ? ` <span class="meta">(${d.payment_provider})</span>` : ""}</td>
+          <td><span class="badge ${d.status === "completed" ? "ok" : d.status === "failed" ? "late" : "pending"}">${d.status}</span></td>
+          <td>${new Date(d.created_at).toLocaleDateString("fr-FR")}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="5" class="meta">Aucun don pour l'instant.</td></tr>`;
+    }
+  });
+}
+
+// A/B testing de texte/CTA (voir migrations/042_page_variants.sql,
+// routes/pageVariants.js) — PAS un editeur visuel : chaque variante est un
+// objet JSON {"cle": "texte de remplacement"} applique sur les elements
+// data-ab="cle" d'une page (voir site/assets/abtest.js). La page "devis" est
+// deja instrumentee comme exemple (hero.h1, hero.p, hero.cta) — toute autre
+// page peut l'etre en ajoutant les memes attributs data-ab dans son HTML.
+async function renderPageVariants() {
+  const el = document.getElementById("view-page-variants");
+  el.innerHTML = `
+    <div class="topbar"><h1>A/B Testing (texte & CTA)</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Teste des variantes de texte/CTA sur une page du site — pas un éditeur visuel. Exemple déjà câblé : la page "devis" (clés <code>hero.h1</code>, <code>hero.p</code>, <code>hero.cta</code>). La répartition par visiteur est stable (cookie 90 jours).</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Créer une variante</h3>
+      <div class="form-grid">
+        <div class="field"><label>Page (ex: devis)</label><input id="pv-page" placeholder="devis"></div>
+        <div class="field"><label>Clé de variante (ex: b)</label><input id="pv-variant" placeholder="b"></div>
+        <div class="field span-2"><label>Libellé (optionnel)</label><input id="pv-label" placeholder="CTA plus direct"></div>
+        <div class="field span-2"><label>Remplacements (JSON — ex: {"hero.cta":"Obtenir mon prix maintenant"})</label><textarea id="pv-overrides" placeholder='{"hero.h1":"...","hero.cta":"..."}'></textarea></div>
+      </div>
+      <button class="btn" id="pv-submit" style="width:auto; padding:11px 22px;">Créer</button>
+      <p class="form-msg" id="pv-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Page</th><th>Variante</th><th>Libellé</th><th>Impressions</th><th>Conversions</th><th>Taux</th><th>Statut</th><th>Action</th></tr></thead><tbody id="pv-rows"></tbody></table>
+    </div>
+    <div class="empty" id="pv-empty" style="display:none;">Aucune variante pour l'instant.</div>
+  `;
+
+  async function loadVariants() {
+    const rows = await aGet("/page-variants");
+    document.getElementById("pv-empty").style.display = rows && rows.length ? "none" : "block";
+    document.getElementById("pv-rows").innerHTML = (rows || []).map(v => `
+      <tr>
+        <td>${esc(v.page_key)}</td><td>${esc(v.variant_key)}</td><td>${esc(v.label) || "—"}</td>
+        <td>${v.impressions}</td><td>${v.conversions}</td>
+        <td>${v.conversionRate !== null ? v.conversionRate + "%" : "—"}</td>
+        <td><span class="badge ${v.active ? "ok" : ""}">${v.active ? "Active" : "Désactivée"}</span></td>
+        <td style="white-space:nowrap;">
+          <button class="dl-btn" data-toggle-pv="${v.id}">${v.active ? "Désactiver" : "Activer"}</button>
+          <button class="dl-btn" data-delete-pv="${v.id}" style="margin-left:6px; background:var(--surface-2);">Supprimer</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+  await loadVariants();
+
+  document.getElementById("pv-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("pv-msg");
+    const { ok, data } = await aPost("/page-variants", {
+      pageKey: document.getElementById("pv-page").value,
+      variantKey: document.getElementById("pv-variant").value,
+      label: document.getElementById("pv-label").value,
+      overridesJson: document.getElementById("pv-overrides").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Variante créée.";
+      ["page", "variant", "label", "overrides"].forEach(f => document.getElementById(`pv-${f}`).value = "");
+      loadVariants();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "variant_key_taken" ? "Cette clé de variante existe déjà pour cette page."
+        : data.error === "invalid_overrides_json" ? "JSON invalide dans les remplacements."
+        : data.error === "missing_fields" ? "Page et clé de variante requises." : "Erreur.";
+    }
+  });
+
+  document.getElementById("pv-rows").addEventListener("click", async (e) => {
+    const toggle = e.target.closest("[data-toggle-pv]");
+    if (toggle) { await aPost(`/page-variants/${toggle.dataset.togglePv}/toggle`, {}); loadVariants(); return; }
+    const del = e.target.closest("[data-delete-pv]");
+    if (del) {
+      if (!confirm("Supprimer cette variante et ses statistiques ?")) return;
+      await aDelete(`/page-variants/${del.dataset.deletePv}`);
+      loadVariants();
+    }
+  });
+}
+
 async function renderAudits() {
   const el = document.getElementById("view-audits");
   el.innerHTML = `<div class="topbar"><h1>Demandes d'Audit Boomerang</h1></div><div class="card" style="padding:0; overflow:hidden;"><table><thead><tr><th>Entreprise</th><th>Site</th><th>Défi</th><th>CA/mois</th><th>Zoom ?</th><th>Type d'audit</th><th>Email</th></tr></thead><tbody id="audits-rows"></tbody></table></div><div class="empty" id="audits-empty" style="display:none;">Aucune demande pour l'instant.</div>`;
@@ -1014,10 +1707,23 @@ async function renderAgencies() {
     emptyEl.style.display = "none";
     document.getElementById("ag-rows").innerHTML = rows.map(a => `
       <tr>
-        <td>${esc(a.name)}</td><td>${a.clientCount}</td><td>${new Date(a.createdAt).toLocaleDateString("fr-FR")}</td>
+        <td>${esc(a.name)}${a.displayName ? ` <span class="meta">(affiché : ${esc(a.displayName)})</span>` : ""}</td><td>${a.clientCount}</td><td>${new Date(a.createdAt).toLocaleDateString("fr-FR")}</td>
         <td>${a.lastUsedAt ? new Date(a.lastUsedAt).toLocaleString("fr-FR") : '<span class="meta">Jamais utilisée</span>'}</td>
-        <td><button class="dl-btn" data-rotate-key="${a.id}">Régénérer la clé</button></td>
+        <td style="white-space:nowrap;">
+          <button class="dl-btn" data-rotate-key="${a.id}">Régénérer la clé</button>
+          <button class="dl-btn" data-brand-agency="${a.id}" data-display-name="${esc(a.displayName || "")}" data-logo-url="${esc(a.logoUrl || "")}" data-primary-color="${esc(a.primaryColor || "")}" data-support-email="${esc(a.supportEmail || "")}" style="margin-left:6px;">Marque blanche</button>
+        </td>
       </tr>
+      <tr id="ag-brand-row-${a.id}" style="display:none;"><td colspan="5" style="background:var(--surface-2);">
+        <div class="form-grid" style="margin-top:14px;">
+          <div class="field"><label>Nom affiché (remplace "Zile Group" dans l'Espace Client)</label><input id="ag-brand-name-${a.id}" value="${esc(a.displayName || "")}"></div>
+          <div class="field"><label>URL du logo (optionnel)</label><input id="ag-brand-logo-${a.id}" value="${esc(a.logoUrl || "")}"></div>
+          <div class="field"><label>Couleur principale (hex, ex: #e8b95b)</label><input id="ag-brand-color-${a.id}" value="${esc(a.primaryColor || "")}"></div>
+          <div class="field"><label>E-mail support affiché (optionnel)</label><input id="ag-brand-email-${a.id}" value="${esc(a.supportEmail || "")}"></div>
+        </div>
+        <button class="btn" data-save-branding="${a.id}" style="width:auto; padding:9px 18px;">Enregistrer la marque blanche</button>
+        <p class="form-msg" id="ag-brand-msg-${a.id}"></p>
+      </td></tr>
     `).join("");
   }
 
@@ -1025,12 +1731,38 @@ async function renderAgencies() {
   // rafraîchissements de loadAgencyRows) : onclick="..." est bloqué par la CSP
   // (script-src-attr 'none').
   document.getElementById("ag-rows").addEventListener("click", async (e) => {
-    const btn = e.target.closest("[data-rotate-key]");
-    if (!btn) return;
-    if (!confirm("Régénérer la clé API de cette agence ? L'ancienne clé cessera immédiatement de fonctionner.")) return;
-    const { ok, data } = await aPost(`/agencies/${btn.dataset.rotateKey}/rotate-key`, {});
-    if (ok) showKey(data.apiKey);
-    else alert(`Erreur : ${data.error || "réessaie."}`);
+    const rotate = e.target.closest("[data-rotate-key]");
+    if (rotate) {
+      if (!confirm("Régénérer la clé API de cette agence ? L'ancienne clé cessera immédiatement de fonctionner.")) return;
+      const { ok, data } = await aPost(`/agencies/${rotate.dataset.rotateKey}/rotate-key`, {});
+      if (ok) showKey(data.apiKey);
+      else alert(`Erreur : ${data.error || "réessaie."}`);
+      return;
+    }
+    const brand = e.target.closest("[data-brand-agency]");
+    if (brand) {
+      const row = document.getElementById(`ag-brand-row-${brand.dataset.brandAgency}`);
+      if (row) row.style.display = row.style.display === "none" ? "table-row" : "none";
+      return;
+    }
+    const save = e.target.closest("[data-save-branding]");
+    if (save) {
+      const id = save.dataset.saveBranding;
+      const msg = document.getElementById(`ag-brand-msg-${id}`);
+      const { ok, data } = await aPost(`/agencies/${id}/branding`, {
+        displayName: document.getElementById(`ag-brand-name-${id}`).value,
+        logoUrl: document.getElementById(`ag-brand-logo-${id}`).value,
+        primaryColor: document.getElementById(`ag-brand-color-${id}`).value,
+        supportEmail: document.getElementById(`ag-brand-email-${id}`).value,
+      });
+      msg.style.display = "block";
+      msg.className = "form-msg " + (ok ? "ok" : "err");
+      msg.textContent = ok ? "Marque blanche enregistrée." : (data.error === "invalid_color" ? "Couleur invalide (format #rrggbb)." : "Erreur.");
+      // Recharge differee : laisse le temps de voir le message avant que
+      // loadAgencyRows() ne reconstruise la ligne (et l'efface) - meme souci
+      // deja rencontre ailleurs dans ce fichier avec les messages de succes.
+      if (ok) setTimeout(loadAgencyRows, 1200);
+    }
   });
 
   await loadAgencyRows();
@@ -1251,6 +1983,113 @@ async function renderB2bOutreachDrafts() {
       ` : ""}
     </div>
   `).join("");
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + " o";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " Ko";
+  return (n / (1024 * 1024)).toFixed(1) + " Mo";
+}
+
+// Rafraîchit uniquement le tableau — jamais renderDocuments() en entier après
+// un envoi, qui effacerait le message de succès (même bug déjà corrigé
+// ailleurs dans ce fichier, voir loadInvoiceRows()).
+async function loadDocumentRows() {
+  const rows = await aGet("/documents");
+  const tbody = document.getElementById("doc-rows");
+  const empty = document.getElementById("doc-empty");
+  if (!rows || rows.length === 0) { empty.style.display = "block"; tbody.innerHTML = ""; return; }
+  empty.style.display = "none";
+  tbody.innerHTML = rows.map(d => `
+    <tr>
+      <td>${esc(d.client_name)}</td>
+      <td>${esc(d.original_name)}${d.description ? ` <span class="meta">— ${esc(d.description)}</span>` : ""}</td>
+      <td>${d.uploaded_by === "admin" ? "Zile Group" : "Client"}</td>
+      <td>${fmtBytes(d.size)}</td>
+      <td>${new Date(d.created_at).toLocaleDateString("fr-FR")}</td>
+      <td style="white-space:nowrap;">
+        <a class="dl-btn" href="${API}/${ADMIN_PATH}/documents/${d.id}/download">Télécharger</a>
+        <button class="dl-btn" data-delete-doc="${d.id}" style="margin-left:6px; background:var(--surface-2);">Supprimer</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function renderDocuments() {
+  const el = document.getElementById("view-documents");
+  el.innerHTML = `
+    <div class="topbar"><h1>Coffre documentaire</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Fichiers échangés avec chaque client (contrats, livrables, exports) — visibles aussi depuis leur Espace Client. Type réel du fichier vérifié par ses octets, jamais par l'extension envoyée.</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Stockage utilisé par client (facturation à l'usage)</h3>
+      <div id="doc-storage-usage"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Envoyer un document à un client</h3>
+      <div class="form-grid">
+        <div class="field"><label>Client</label><select id="doc-client"></select></div>
+        <div class="field"><label>Fichier (25 Mo max)</label><input id="doc-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.zip,.csv,.txt"></div>
+        <div class="field span-2"><label>Description (optionnel)</label><input id="doc-description" maxlength="300"></div>
+      </div>
+      <button class="btn" id="doc-submit" style="width:auto; padding:11px 22px;">Envoyer</button>
+      <p class="form-msg" id="doc-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Client</th><th>Fichier</th><th>Déposé par</th><th>Taille</th><th>Date</th><th>Action</th></tr></thead><tbody id="doc-rows"></tbody></table>
+    </div>
+    <div class="empty" id="doc-empty" style="display:none;">Aucun document pour l'instant.</div>
+  `;
+
+  const clients = await aGet("/clients");
+  document.getElementById("doc-client").innerHTML = (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+
+  async function loadStorageUsage() {
+    const rows = await aGet("/documents-storage-usage");
+    document.getElementById("doc-storage-usage").innerHTML = (rows || []).map(r => `
+      <div style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
+          <span>${esc(r.clientName)}</span><span class="meta">${fmtBytes(r.usedBytes)} / ${fmtBytes(r.quotaBytes)} (${r.percentUsed}%)</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, r.percentUsed)}%; background:${r.percentUsed >= 90 ? "var(--danger)" : "var(--gold)"};"></div></div>
+      </div>
+    `).join("") || `<p class="meta">Aucun client pour l'instant.</p>`;
+  }
+  await loadStorageUsage();
+
+  await loadDocumentRows();
+
+  document.getElementById("doc-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("doc-msg");
+    const fileInput = document.getElementById("doc-file");
+    msg.style.display = "none";
+    if (!fileInput.files[0]) return;
+
+    const fd = new FormData();
+    fd.append("clientId", document.getElementById("doc-client").value);
+    fd.append("file", fileInput.files[0]);
+    fd.append("description", document.getElementById("doc-description").value);
+
+    const { ok, data } = await aUpload("/documents", fd);
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Document envoyé.";
+      fileInput.value = ""; document.getElementById("doc-description").value = "";
+      loadDocumentRows();
+    } else {
+      msg.className = "form-msg err";
+      msg.textContent = data.error === "invalid_file_type" ? "Type de fichier non autorisé."
+        : data.error === "missing_client" ? "Choisis un client."
+        : data.message || "Erreur — réessaie.";
+    }
+  });
+
+  document.getElementById("doc-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-delete-doc]");
+    if (!btn) return;
+    if (!confirm("Supprimer définitivement ce document ?")) return;
+    await aDelete(`/documents/${btn.dataset.deleteDoc}`);
+    loadDocumentRows();
+  });
 }
 
 async function renderClients() {
@@ -2453,6 +3292,141 @@ async function renderMissions() {
 async function setMissionStatus(id, status) {
   await aPost(`/missions/${id}/status`, { status });
   renderMissions();
+}
+
+const SUB_STATUS_LABEL = { pending_payment: "En attente de paiement", active: "Actif", cancelled: "Annulé" };
+const ESCROW_ACTIONS = {
+  published: [["fund", "Marquer financée (reçu hors passerelle)"], ["cancel", "Annuler"]],
+  funded: [["dispute", "Signaler un litige"]],
+  delivered: [["validate", "Valider la livraison"], ["dispute", "Signaler un litige"]],
+  validated: [["release", "Libérer les fonds (payé au créateur hors plateforme)"]],
+};
+const ESCROW_STATUS_LABEL_ADMIN = { published: "Publiée", funded: "Financée", delivered: "Livrée", validated: "Validée", released: "Fonds libérés", disputed: "En litige", cancelled: "Annulée" };
+
+// Paliers Hub Créateurs + missions à fonds bloqués (voir routes/hubAdmin.js).
+// Les créateurs qui paient par Stripe/PayPal/MonCash/Natcash sont désormais
+// activés automatiquement (routes/hub.js) — cette vue ne sert plus qu'aux
+// paiements reçus HORS de ces 4 passerelles (virement, espèces...) et à la
+// gestion du cycle de vie des missions à fonds bloqués (la libération des
+// fonds reste toujours manuelle : aucun rail de paiement sortant n'existe ici).
+async function renderHubCreators() {
+  const el = document.getElementById("view-hub-creators");
+  el.innerHTML = `
+    <div class="topbar"><h1>Hub Créateurs — Paliers & Escrow</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Un créateur qui paie par Stripe/PayPal/MonCash/Natcash est activé automatiquement. Cette page ne sert plus qu'aux paiements reçus HORS de ces passerelles, et à la gestion des missions à fonds bloqués.</p>
+
+    <div class="card">
+      <h3 style="margin-bottom:6px;">Demandes de palier en attente</h3>
+      <p class="meta" style="margin-bottom:14px;">Active un palier manuellement si le créateur a payé autrement (virement, espèces...).</p>
+      <div class="card" style="padding:0; overflow:hidden;"><table><thead><tr><th>Créateur</th><th>Palier demandé</th><th>Statut</th><th>Date</th><th>Action</th></tr></thead><tbody id="hub-sub-rows"></tbody></table></div>
+      <div class="empty" id="hub-sub-empty" style="display:none;">Aucune demande en attente.</div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Créer une mission à fonds bloqués</h3>
+      <div class="form-grid">
+        <div class="field"><label>Créateur</label><select id="esc-creator"></select></div>
+        <div class="field"><label>Client-marque (optionnel — sponsorise le financement)</label><select id="esc-client"><option value="">—</option></select></div>
+        <div class="field"><label>Titre</label><input id="esc-title" placeholder="ex: Vidéo UGC lancement produit"></div>
+        <div class="field"><label>Montant ($)</label><input id="esc-amount" type="number" min="1" step="0.01"></div>
+      </div>
+      <button class="btn" id="esc-submit" style="width:auto; padding:11px 22px;">Créer la mission</button>
+      <p class="form-msg" id="esc-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Créateur</th><th>Client-marque</th><th>Titre</th><th>Montant</th><th>Statut</th><th>Action</th></tr></thead><tbody id="esc-rows"></tbody></table>
+    </div>
+    <div class="empty" id="esc-empty" style="display:none;">Aucune mission pour l'instant.</div>
+  `;
+
+  const [plansRes, creatorsRes, clients] = await Promise.all([
+    fetch(`${API}/hub/plans`).then(r => r.json()).catch(() => ({ plans: [] })),
+    hGet("/creators"), aGet("/clients"),
+  ]);
+  const planLabel = Object.fromEntries((plansRes.plans || []).map(p => [p.key, p.label]));
+  const creators = (creatorsRes && creatorsRes.creators) || [];
+
+  document.getElementById("esc-creator").innerHTML = creators.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.handle || "")})</option>`).join("");
+  document.getElementById("esc-client").innerHTML += (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+
+  async function loadSubscriptions() {
+    const data = await hGet("/subscriptions");
+    const rows = (data && data.subscriptions || []).filter(s => s.status === "pending_payment");
+    const tbody = document.getElementById("hub-sub-rows");
+    document.getElementById("hub-sub-empty").style.display = rows.length ? "none" : "block";
+    tbody.innerHTML = rows.map(s => `
+      <tr>
+        <td>${esc(s.creator_name)} <span class="meta">(${esc(s.creator_email)})</span></td>
+        <td>${planLabel[s.plan] || s.plan}</td>
+        <td><span class="badge pending">${SUB_STATUS_LABEL[s.status] || s.status}</span></td>
+        <td>${new Date(s.started_at).toLocaleDateString("fr-FR")}</td>
+        <td><button class="dl-btn" data-activate-sub="${s.creator_id}" data-plan="${s.plan}">Activer (paiement reçu hors passerelle)</button></td>
+      </tr>
+    `).join("");
+  }
+
+  async function loadEscrow() {
+    const data = await hGet("/escrow");
+    const missions = (data && data.missions) || [];
+    const tbody = document.getElementById("esc-rows");
+    document.getElementById("esc-empty").style.display = missions.length ? "none" : "block";
+    const creatorName = id => { const c = creators.find(c => c.id === id); return c ? c.name : `#${id}`; };
+    tbody.innerHTML = missions.map(m => `
+      <tr>
+        <td>${esc(creatorName(m.creator_id))}</td>
+        <td>${m.brand_client_id ? "#" + m.brand_client_id : "—"}</td>
+        <td>${esc(m.title)}</td>
+        <td>$${Number(m.amount).toFixed(2)}${m.payment_provider ? ` <span class="meta">(${m.payment_provider})</span>` : ""}</td>
+        <td><span class="badge ${["funded", "validated", "released"].includes(m.status) ? "ok" : m.status === "disputed" ? "late" : "pending"}">${ESCROW_STATUS_LABEL_ADMIN[m.status] || m.status}</span></td>
+        <td style="white-space:nowrap;">${(ESCROW_ACTIONS[m.status] || []).map(([action, label]) => `<button class="dl-btn" style="margin:2px;" data-escrow-action="${m.id}" data-action="${action}">${label}</button>`).join("")}</td>
+      </tr>
+    `).join("");
+  }
+
+  await loadSubscriptions();
+  await loadEscrow();
+
+  document.getElementById("hub-sub-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-activate-sub]");
+    if (!btn) return;
+    const providerRef = prompt("Référence du paiement reçu (ex: virement #1234, optionnel) :") || "";
+    const { ok } = await hPost(`/creators/${btn.dataset.activateSub}/plan`, { plan: btn.dataset.plan, providerRef });
+    if (ok) loadSubscriptions(); else alert("Erreur — réessaie.");
+  });
+
+  document.getElementById("esc-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("esc-msg");
+    const { ok, data } = await hPost("/escrow", {
+      creatorId: document.getElementById("esc-creator").value,
+      brandClientId: document.getElementById("esc-client").value || null,
+      title: document.getElementById("esc-title").value,
+      amount: document.getElementById("esc-amount").value,
+    });
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Mission créée.";
+      document.getElementById("esc-title").value = ""; document.getElementById("esc-amount").value = "";
+      loadEscrow();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = data.error || "Erreur — vérifie les champs.";
+    }
+  });
+
+  document.getElementById("esc-rows").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-escrow-action]");
+    if (!btn) return;
+    const action = btn.dataset.action;
+    let body = {};
+    if (action === "fund" || action === "release") {
+      body.providerRef = prompt("Référence du paiement (ex: virement #1234, optionnel) :") || "";
+    } else if (action === "dispute") {
+      body.reason = prompt("Raison du litige :") || "";
+    } else if (action === "cancel" && !confirm("Annuler cette mission ?")) {
+      return;
+    }
+    const { ok, data } = await hPost(`/escrow/${btn.dataset.escrowAction}/${action}`, body);
+    if (ok) loadEscrow(); else alert(data.error || "Erreur — réessaie.");
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {

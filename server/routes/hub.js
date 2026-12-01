@@ -20,6 +20,14 @@ const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me-before-deploying'
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const { PLANS, PLAN_KEYS, publicPlans } = require('../config/hubConfig'); // prix et limites : modifie hubConfig.js
 const RANK = Object.fromEntries(PLAN_KEYS.map(k => [k, PLANS[k].rank]));
+const stripeProvider = require('../lib/payments/stripeProvider');
+const paypalProvider = require('../lib/payments/paypalProvider');
+const moncashProvider = require('../lib/payments/moncashProvider');
+const natcashProvider = require('../lib/payments/natcashProvider');
+const secretsStore = require('../lib/secretsStore');
+const { activatePlan } = require('../lib/creatorPlans');
+const BASE_URL = () => (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+const HTG_PER_USD = Number(process.env.HTG_PER_USD || 130); // même taux affiché que lib/wallet.js/routes/wallet.js — pas une vraie API de change temps réel
 
 const clean = c => ({ id: c.id, email: c.email, name: c.name, handle: c.handle, niche: c.niche, plan: c.plan });
 const cookieOpts = () => ({ httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 7 * 864e5 });
@@ -38,7 +46,24 @@ async function requireCreator(req, res, next) {
 }
 
 /* ---------------- Paliers (public : sert aussi la section du site vitrine) ---------------- */
-router.get('/plans', (req, res) => res.json({ plans: publicPlans(), currency: 'USD' }));
+router.get('/plans', ah(async (req, res) => {
+  const [stripeKey, paypalId, paypalSecret, moncashId, moncashSecret,
+    natcashPrivateKey, natcashPartnerCode, natcashFunctionCode, natcashUsername, natcashPassword, natcashCallbackUrl] = await Promise.all([
+    secretsStore.get('stripe_secret_key'), secretsStore.get('paypal_client_id'), secretsStore.get('paypal_client_secret'),
+    secretsStore.get('moncash_client_id'), secretsStore.get('moncash_client_secret'),
+    secretsStore.get('natcash_private_key'), secretsStore.get('natcash_partner_code'), secretsStore.get('natcash_function_code'),
+    secretsStore.get('natcash_username'), secretsStore.get('natcash_password'), secretsStore.get('natcash_callback_url'),
+  ]);
+  res.json({
+    plans: publicPlans(), currency: 'USD',
+    paymentProviders: {
+      stripe: !!stripeKey,
+      paypal: !!(paypalId && paypalSecret),
+      moncash: !!(moncashId && moncashSecret),
+      natcash: !!(natcashPrivateKey && natcashPartnerCode && natcashFunctionCode && natcashUsername && natcashPassword && natcashCallbackUrl),
+    },
+  });
+}));
 
 /* ---------------- Auth ---------------- */
 // L'inscription libre est fermée : le réseau Créateurs n'accepte plus que des profils
@@ -195,10 +220,136 @@ router.post('/plan/request', requireCreator, ah(async (req, res) => {
   const plan = String((req.body || {}).plan || '');
   if (!PLAN_KEYS.includes(plan) || plan === 'free') return res.status(400).json({ error: 'Palier invalide' });
   await db.query("INSERT INTO subscriptions (creator_id, plan, status, provider_ref) VALUES ($1,$2,'pending_payment',NULL)", [req.creator.id, plan]);
-  // TODO-MANUEL (paiement auto) : pour activer le palier sans intervention, ajoute une route webhook
-  // (ex. Stripe : checkout.session.completed) qui appelle la même logique que
-  // POST /api/admin-hub/creators/:id/plan. Sans webhook, tu confirmes à la main depuis l'admin.
-  res.json({ ok: true, message: 'Demande enregistrée. Ton palier sera activé dès réception et confirmation du paiement.' });
+  res.json({ ok: true, message: 'Demande enregistrée. Ton palier sera activé dès réception et confirmation du paiement, ou choisis une passerelle ci-dessus pour payer et activer immédiatement.' });
+}));
+
+/* ---------------- Paiement réel du palier (remplace l'activation manuelle
+   quand le créateur paie par une des 4 passerelles branchées) ---------------- */
+async function loadPayablePlan(req, res) {
+  const plan = String((req.body || {}).plan || '');
+  if (!PLAN_KEYS.includes(plan) || plan === 'free') { res.status(400).json({ error: 'invalid_plan' }); return null; }
+  return plan;
+}
+
+router.post('/plan/pay/stripe', requireCreator, ah(async (req, res) => {
+  const plan = await loadPayablePlan(req, res);
+  if (!plan) return;
+  if (!(await stripeProvider.isConfigured())) return res.status(503).json({ error: 'stripe_not_configured' });
+
+  const sub = (await db.query(
+    `INSERT INTO subscriptions (creator_id, plan, status) VALUES ($1,$2,'pending_payment') RETURNING id`, [req.creator.id, plan]
+  )).rows[0];
+  try {
+    const { reference, url } = await stripeProvider.createCheckoutSession({
+      amountUsd: PLANS[plan].price, currency: 'usd', productName: `Palier ${PLANS[plan].label} — Zile Creator Hub`,
+      referenceId: `hub-plan-${sub.id}`, metadata: { purpose: 'creator_plan', subscriptionId: String(sub.id) },
+      successUrl: `${BASE_URL()}/hub.html?plan=success`, cancelUrl: `${BASE_URL()}/hub.html?plan=cancelled`,
+    });
+    await db.query('UPDATE subscriptions SET payment_provider = $2, payment_url = $3 WHERE id = $1', [sub.id, 'stripe', url]);
+    res.json({ ok: true, url, reference });
+  } catch (err) {
+    return res.status(502).json({ error: 'payment_provider_error', message: err.message });
+  }
+}));
+
+router.post('/plan/pay/paypal', requireCreator, ah(async (req, res) => {
+  const plan = await loadPayablePlan(req, res);
+  if (!plan) return;
+  if (!(await paypalProvider.isConfigured())) return res.status(503).json({ error: 'paypal_not_configured' });
+
+  const sub = (await db.query(
+    `INSERT INTO subscriptions (creator_id, plan, status) VALUES ($1,$2,'pending_payment') RETURNING id`, [req.creator.id, plan]
+  )).rows[0];
+  try {
+    const { reference, approveUrl } = await paypalProvider.createOrder({
+      invoiceId: `hub-plan-${sub.id}`, amountUsd: PLANS[plan].price, currency: 'USD',
+      returnUrl: `${BASE_URL()}/api/hub/plan/pay/paypal/${sub.id}/return`, cancelUrl: `${BASE_URL()}/hub.html?plan=cancelled`,
+    });
+    await db.query('UPDATE subscriptions SET payment_provider = $2, payment_url = $3, provider_ref = $4 WHERE id = $1', [sub.id, 'paypal', approveUrl, reference]);
+    res.json({ ok: true, url: approveUrl });
+  } catch (err) {
+    return res.status(502).json({ error: 'payment_provider_error', message: err.message });
+  }
+}));
+
+router.get('/plan/pay/paypal/:id/return', ah(async (req, res) => {
+  const sub = (await db.query('SELECT * FROM subscriptions WHERE id = $1', [+req.params.id])).rows[0];
+  if (!sub || sub.status !== 'pending_payment' || sub.payment_provider !== 'paypal') return res.redirect(`${BASE_URL()}/hub.html?plan=unknown`);
+  try {
+    const capture = await paypalProvider.captureOrder(sub.provider_ref);
+    if (capture.status === 'COMPLETED') {
+      await activatePlan(sub.creator_id, sub.plan, sub.provider_ref);
+      return res.redirect(`${BASE_URL()}/hub.html?plan=success`);
+    }
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  } catch (err) {
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  }
+}));
+
+router.post('/plan/pay/moncash', requireCreator, ah(async (req, res) => {
+  const plan = await loadPayablePlan(req, res);
+  if (!plan) return;
+  if (!(await moncashProvider.isConfigured())) return res.status(503).json({ error: 'moncash_not_configured' });
+
+  const sub = (await db.query(
+    `INSERT INTO subscriptions (creator_id, plan, status) VALUES ($1,$2,'pending_payment') RETURNING id`, [req.creator.id, plan]
+  )).rows[0];
+  try {
+    const { reference, redirectUrl } = await moncashProvider.createPayment({ invoiceId: `hubplan${sub.id}`, amountHtg: PLANS[plan].price * HTG_PER_USD });
+    await db.query('UPDATE subscriptions SET payment_provider = $2, payment_url = $3, provider_ref = $4 WHERE id = $1', [sub.id, 'moncash', redirectUrl, reference]);
+    res.json({ ok: true, url: redirectUrl });
+  } catch (err) {
+    return res.status(502).json({ error: 'payment_provider_error', message: err.message });
+  }
+}));
+
+router.get('/plan/pay/moncash/:id/return', ah(async (req, res) => {
+  const sub = (await db.query('SELECT * FROM subscriptions WHERE id = $1', [+req.params.id])).rows[0];
+  if (!sub || sub.status !== 'pending_payment' || sub.payment_provider !== 'moncash') return res.redirect(`${BASE_URL()}/hub.html?plan=unknown`);
+  try {
+    const result = await moncashProvider.verifyPaymentByOrderId(sub.provider_ref);
+    if (result.successful) {
+      await activatePlan(sub.creator_id, sub.plan, sub.provider_ref);
+      return res.redirect(`${BASE_URL()}/hub.html?plan=success`);
+    }
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  } catch (err) {
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  }
+}));
+
+router.post('/plan/pay/natcash', requireCreator, ah(async (req, res) => {
+  const plan = await loadPayablePlan(req, res);
+  if (!plan) return;
+  if (!(await natcashProvider.isConfigured())) return res.status(503).json({ error: 'natcash_not_configured' });
+
+  const sub = (await db.query(
+    `INSERT INTO subscriptions (creator_id, plan, status) VALUES ($1,$2,'pending_payment') RETURNING id`, [req.creator.id, plan]
+  )).rows[0];
+  const orderNumber = `hubplan${sub.id}-${Date.now()}`;
+  try {
+    const { redirectUrl } = await natcashProvider.createPayment({ orderNumber, amountHtg: PLANS[plan].price * HTG_PER_USD });
+    await db.query('UPDATE subscriptions SET payment_provider = $2, payment_url = $3, provider_ref = $4 WHERE id = $1', [sub.id, 'natcash', redirectUrl, orderNumber]);
+    res.json({ ok: true, url: redirectUrl });
+  } catch (err) {
+    return res.status(502).json({ error: 'payment_provider_error', message: err.message });
+  }
+}));
+
+router.get('/plan/pay/natcash/:id/return', ah(async (req, res) => {
+  const sub = (await db.query('SELECT * FROM subscriptions WHERE id = $1', [+req.params.id])).rows[0];
+  if (!sub || sub.status !== 'pending_payment' || sub.payment_provider !== 'natcash') return res.redirect(`${BASE_URL()}/hub.html?plan=unknown`);
+  try {
+    const result = await natcashProvider.verifyPaymentByOrderId(sub.provider_ref);
+    if (result.successful) {
+      await activatePlan(sub.creator_id, sub.plan, sub.provider_ref);
+      return res.redirect(`${BASE_URL()}/hub.html?plan=success`);
+    }
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  } catch (err) {
+    return res.redirect(`${BASE_URL()}/hub.html?plan=failed`);
+  }
 }));
 
 module.exports = router;

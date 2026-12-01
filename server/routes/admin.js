@@ -27,6 +27,10 @@ const sec = require('../middleware/security');
 const auditChain = require('../lib/auditChain');
 const ragIngest = require('../lib/ragIngest');
 const embeddings = require('../lib/embeddings');
+const docTypes = require('../lib/documentTypes');
+const whatsapp = require('../lib/whatsapp');
+const googleBusinessProfile = require('../lib/googleBusinessProfile');
+const vault = require('../lib/vault');
 
 const router = express.Router();
 router.use(sec.noStore);
@@ -317,6 +321,449 @@ router.get('/leads', ah(async (req, res) => {
   res.json(rows);
 }));
 
+// ---- Devis (configurateur public — voir routes/quotes.js, lib/quoteConfigurator.js) ----
+router.get('/quotes', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM quote_requests ORDER BY created_at DESC')).rows);
+}));
+
+router.post('/quotes/:id/status', ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  const status = str(req.body.status, 20);
+  if (!id || !['new', 'contacted', 'converted', 'declined'].includes(status)) return res.status(400).json({ error: 'invalid_status' });
+  const { rowCount } = await db.query('UPDATE quote_requests SET status = $2 WHERE id = $1', [id, status]);
+  if (!rowCount) return res.status(404).json({ error: 'quote_not_found' });
+  audit(req, 'quote_status_updated', { quoteId: id, status });
+  res.json({ ok: true });
+}));
+
+// ---- Blog/SEO (voir migrations/036_blog.sql, routes/blog.js pour le côté
+// public) — contenu rédigé par l'admin, rendu publiquement en HTML (confiance
+// équivalente aux autres contenus marketing déjà admin-only de ce projet). ----
+function slugify(s) {
+  return String(s || '').toLowerCase().trim()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '') // enlève les accents (é -> e)
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100) || 'article';
+}
+
+router.get('/blog-posts', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM blog_posts ORDER BY created_at DESC')).rows);
+}));
+
+router.post('/blog-posts', superAdminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const title = str(b.title, 200);
+  if (!title || !b.bodyHtml) return res.status(400).json({ error: 'missing_fields' });
+  let slug = str(b.slug, 100) ? slugify(b.slug) : slugify(title);
+  // Garantit l'unicité sans faire planter l'insertion sur une contrainte UNIQUE.
+  const existing = (await db.query('SELECT slug FROM blog_posts WHERE slug LIKE $1', [`${slug}%`])).rows.map(r => r.slug);
+  if (existing.includes(slug)) { let n = 2; while (existing.includes(`${slug}-${n}`)) n++; slug = `${slug}-${n}`; }
+
+  const status = b.status === 'published' ? 'published' : 'draft';
+  const { rows } = await db.query(
+    `INSERT INTO blog_posts (slug, title, excerpt, body_html, cover_image_url, meta_title, meta_description, status, author, published_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [slug, title, str(b.excerpt, 300), String(b.bodyHtml), str(b.coverImageUrl, 500) || null,
+      str(b.metaTitle, 200) || null, str(b.metaDescription, 300) || null, status, str(b.author, 100) || 'Zile Group',
+      status === 'published' ? new Date() : null]
+  );
+  audit(req, 'blog_post_created', { postId: rows[0].id, slug });
+  res.status(201).json(rows[0]);
+}));
+
+router.post('/blog-posts/:id', superAdminOnly, ah(async (req, res) => {
+  const post = (await db.query('SELECT * FROM blog_posts WHERE id = $1', [idOf(req.params.id)])).rows[0];
+  if (!post) return res.status(404).json({ error: 'not_found' });
+  const b = req.body || {};
+  const title = str(b.title, 200) || post.title;
+  const status = ['draft', 'published'].includes(b.status) ? b.status : post.status;
+  // Devient "publié" pour la première fois : horodate maintenant, jamais rétroactif.
+  const publishedAt = status === 'published' ? (post.published_at || new Date()) : post.published_at;
+  const { rows } = await db.query(
+    `UPDATE blog_posts SET title=$2, excerpt=$3, body_html=$4, cover_image_url=$5, meta_title=$6, meta_description=$7, status=$8, author=$9, published_at=$10
+     WHERE id=$1 RETURNING *`,
+    [post.id, title, str(b.excerpt, 300), b.bodyHtml ? String(b.bodyHtml) : post.body_html, str(b.coverImageUrl, 500) || null,
+      str(b.metaTitle, 200) || null, str(b.metaDescription, 300) || null, status, str(b.author, 100) || post.author, publishedAt]
+  );
+  audit(req, 'blog_post_updated', { postId: post.id });
+  res.json(rows[0]);
+}));
+
+router.delete('/blog-posts/:id', superAdminOnly, ah(async (req, res) => {
+  const { rowCount } = await db.query('DELETE FROM blog_posts WHERE id = $1', [idOf(req.params.id)]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'blog_post_deleted', { postId: idOf(req.params.id) });
+  res.json({ ok: true });
+}));
+
+// ---- Lead magnets (voir migrations/037_lead_magnets.sql, routes/leadMagnets.js
+// pour le côté public) — PDF uniquement : format le plus courant pour un
+// ebook/guide, et le seul qu'on vérifie de façon fiable par ses octets. ----
+const LEAD_MAGNETS_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'lead-magnets');
+fs.mkdirSync(LEAD_MAGNETS_UPLOAD_DIR, { recursive: true, mode: 0o750 });
+const leadMagnetUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, LEAD_MAGNETS_UPLOAD_DIR),
+    filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString('hex') + '.part'),
+  }),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 6 },
+  fileFilter: (req, file, cb) => cb(null, file.mimetype === 'application/pdf'),
+});
+function isPdfFileLeadMagnet(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.alloc(4);
+  const n = fs.readSync(fd, buf, 0, 4, 0);
+  fs.closeSync(fd);
+  return n >= 4 && buf.toString('latin1', 0, 4) === '%PDF';
+}
+
+router.get('/lead-magnets', ah(async (req, res) => {
+  const magnets = (await db.query('SELECT * FROM lead_magnets ORDER BY created_at DESC')).rows;
+  const counts = (await db.query('SELECT lead_magnet_id, count(*) FROM lead_magnet_downloads GROUP BY lead_magnet_id')).rows;
+  const countByMagnet = Object.fromEntries(counts.map(c => [c.lead_magnet_id, +c.count]));
+  res.json(magnets.map(m => ({ ...m, downloadCount: countByMagnet[m.id] || 0 })));
+}));
+
+router.post('/lead-magnets', superAdminOnly, ah(async (req, res) => {
+  leadMagnetUpload.single('file')(req, res, async (err) => {
+    const tmp = req.file && req.file.path;
+    const fail = (status, code, message) => { if (tmp) fs.unlink(tmp, () => {}); return res.status(status).json({ error: code, message }); };
+    const title = str(req.body.title, 200);
+    if (!title) return fail(400, 'missing_fields', 'Titre requis.');
+    if (err) return fail(400, 'upload_failed', 'Fichier invalide ou trop volumineux (25MB max, PDF uniquement).');
+    if (!req.file) return fail(400, 'no_file', 'Aucun fichier reçu.');
+    if (!isPdfFileLeadMagnet(tmp)) { sec.log('lead_magnet_rejected_content', req, { declared: req.file.mimetype }); return fail(400, 'invalid_file_type', 'Le fichier ne ressemble pas à un vrai PDF.'); }
+
+    let slug = slugify(str(req.body.slug, 100) || title);
+    const existing = (await db.query('SELECT slug FROM lead_magnets WHERE slug LIKE $1', [`${slug}%`])).rows.map(r => r.slug);
+    if (existing.includes(slug)) { let n = 2; while (existing.includes(`${slug}-${n}`)) n++; slug = `${slug}-${n}`; }
+
+    const filename = crypto.randomUUID() + '.pdf';
+    try { fs.renameSync(tmp, path.join(LEAD_MAGNETS_UPLOAD_DIR, filename)); } catch (e) { return fail(500, 'server_error', 'Erreur serveur, réessaie.'); }
+
+    const type = ['ebook', 'guide', 'checklist', 'template'].includes(req.body.type) ? req.body.type : 'ebook';
+    const status = req.body.status === 'published' ? 'published' : 'draft';
+    const originalName = path.basename(String(req.file.originalname)).replace(/[\u0000-\u001f<>"\\/]/g, '_').slice(0, 150);
+    const { rows } = await db.query(
+      `INSERT INTO lead_magnets (slug, title, description, type, filename, original_name, status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [slug, title, str(req.body.description, 500), type, filename, originalName, status]
+    );
+    audit(req, 'lead_magnet_created', { magnetId: rows[0].id, slug });
+    res.status(201).json(rows[0]);
+  });
+}));
+
+router.post('/lead-magnets/:id/status', superAdminOnly, ah(async (req, res) => {
+  const status = req.body.status === 'published' ? 'published' : 'draft';
+  const { rowCount } = await db.query('UPDATE lead_magnets SET status = $2 WHERE id = $1', [idOf(req.params.id), status]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true });
+}));
+
+router.get('/lead-magnets/:id/downloads', ah(async (req, res) => {
+  const { rows } = await db.query(
+    'SELECT name, email, company, downloaded_at, created_at FROM lead_magnet_downloads WHERE lead_magnet_id = $1 ORDER BY created_at DESC',
+    [idOf(req.params.id)]
+  );
+  res.json(rows);
+}));
+
+router.delete('/lead-magnets/:id', superAdminOnly, ah(async (req, res) => {
+  const magnet = (await db.query('SELECT * FROM lead_magnets WHERE id = $1', [idOf(req.params.id)])).rows[0];
+  if (!magnet) return res.status(404).json({ error: 'not_found' });
+  await db.query('DELETE FROM lead_magnets WHERE id = $1', [magnet.id]);
+  fs.unlink(path.join(LEAD_MAGNETS_UPLOAD_DIR, magnet.filename), () => {});
+  audit(req, 'lead_magnet_deleted', { magnetId: magnet.id });
+  res.json({ ok: true });
+}));
+
+// ---- WhatsApp Business (voir migrations/038_whatsapp.sql, lib/whatsapp.js,
+// server.js pour le webhook) ----
+router.get('/whatsapp-settings', ah(async (req, res) => {
+  const [token, phoneId, verifyToken, appSecret] = await Promise.all([
+    secretsStore.get('whatsapp_access_token'), secretsStore.get('whatsapp_phone_number_id'),
+    secretsStore.get('whatsapp_verify_token'), secretsStore.get('whatsapp_app_secret'),
+  ]);
+  res.json({ configured: !!(token && phoneId), webhookConfigured: !!(verifyToken && appSecret) });
+}));
+
+router.post('/whatsapp-settings', superAdminOnly, ah(async (req, res) => {
+  const accessToken = str(req.body.accessToken, 500);
+  const phoneNumberId = str(req.body.phoneNumberId, 100);
+  const verifyToken = str(req.body.verifyToken, 200);
+  const appSecret = str(req.body.appSecret, 200);
+  if (!accessToken || !phoneNumberId) return res.status(400).json({ error: 'missing_fields' });
+  await secretsStore.set('whatsapp_access_token', accessToken);
+  await secretsStore.set('whatsapp_phone_number_id', phoneNumberId);
+  if (verifyToken) await secretsStore.set('whatsapp_verify_token', verifyToken);
+  if (appSecret) await secretsStore.set('whatsapp_app_secret', appSecret);
+  audit(req, 'payment_settings_updated', { provider: 'whatsapp' });
+  res.json({ ok: true });
+}));
+
+router.post('/whatsapp-settings/test-message', superAdminOnly, ah(async (req, res) => {
+  const to = str(req.body.to, 30).replace(/[^0-9]/g, '');
+  const body = str(req.body.body, 1000);
+  if (!to || !body) return res.status(400).json({ error: 'missing_fields' });
+  try {
+    const { waMessageId } = await whatsapp.sendTextMessage({ to, body });
+    await db.query(
+      `INSERT INTO whatsapp_messages (direction, wa_message_id, from_number, to_number, body) VALUES ('outbound',$1,'agence',$2,$3)`,
+      [waMessageId || null, to, body]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    return res.status(502).json({ error: 'whatsapp_api_error', message: e.message });
+  }
+}));
+
+router.get('/whatsapp-messages', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM whatsapp_messages ORDER BY created_at DESC LIMIT 100')).rows);
+}));
+
+// ---- Google Business Profile (voir migrations/039_google_business_profile.sql,
+// lib/googleBusinessProfile.js) — OAuth2 réel, un token par connexion, jamais
+// un secret global (chaque établissement a son propre compte Google). ----
+router.get('/gbp-settings', ah(async (req, res) => {
+  res.json({ configured: await googleBusinessProfile.isConfigured() });
+}));
+
+router.post('/gbp-settings', superAdminOnly, ah(async (req, res) => {
+  const clientId = str(req.body.clientId, 300);
+  const clientSecret = str(req.body.clientSecret, 300);
+  if (!clientId || !clientSecret) return res.status(400).json({ error: 'missing_fields' });
+  await secretsStore.set('google_oauth_client_id', clientId);
+  await secretsStore.set('google_oauth_client_secret', clientSecret);
+  audit(req, 'payment_settings_updated', { provider: 'google_business_profile' });
+  res.json({ ok: true });
+}));
+
+// state signé (HMAC) plutôt qu'en session serveur — pas de session admin
+// partagée entre onglets à gérer, et vérifiable sans stocker nulle part.
+function signGbpState(adminId) {
+  const payload = `${adminId}:${Date.now()}`;
+  const sig = crypto.createHmac('sha256', process.env.JWT_SECRET || 'zile').update(payload).digest('hex');
+  return Buffer.from(`${payload}:${sig}`).toString('base64url');
+}
+function verifyGbpState(state) {
+  try {
+    const decoded = Buffer.from(String(state), 'base64url').toString('utf8');
+    const parts = decoded.split(':');
+    const sig = parts.pop();
+    const payload = parts.join(':');
+    const expected = crypto.createHmac('sha256', process.env.JWT_SECRET || 'zile').update(payload).digest('hex');
+    if (sig !== expected) return false;
+    const ts = Number(parts[1]);
+    return Date.now() - ts < 10 * 60 * 1000; // 10 min pour compléter le flux OAuth
+  } catch { return false; }
+}
+
+// Le callback vit DANS ce routeur déjà protégé par requireAdminAuth (ligne ~33) :
+// c'est le navigateur de l'admin qui revient de Google, son cookie de session
+// suit la redirection normalement — pas besoin d'un montage hors-API comme le
+// webhook Stripe (qui lui vient des serveurs de Stripe, sans cookie).
+function gbpRedirectUri(req) {
+  const adminPath = process.env.ADMIN_SECRET_PATH || 'admin';
+  return `${(process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')}/api/${adminPath}/gbp-callback`;
+}
+
+router.get('/gbp-connect', superAdminOnly, ah(async (req, res) => {
+  if (!(await googleBusinessProfile.isConfigured())) return res.status(503).json({ error: 'gbp_not_configured' });
+  const state = signGbpState(req.admin.aid);
+  const url = await googleBusinessProfile.getAuthUrl(gbpRedirectUri(req), state);
+  res.json({ ok: true, url });
+}));
+
+router.get('/gbp-callback', superAdminOnly, ah(async (req, res) => {
+  if (!verifyGbpState(req.query.state)) return res.status(400).send('État OAuth invalide ou expiré — relance la connexion depuis le tableau de bord.');
+  if (req.query.error) return res.status(400).send(`Connexion refusée par Google : ${String(req.query.error)}`);
+  const code = String(req.query.code || '');
+  if (!code) return res.status(400).send('Code d\'autorisation manquant.');
+
+  try {
+    const tokens = await googleBusinessProfile.exchangeCodeForTokens(code, gbpRedirectUri(req));
+    if (!tokens.refresh_token) {
+      return res.status(400).send('Google n\'a renvoyé aucun refresh_token — révoque l\'accès de cette app dans myaccount.google.com/permissions puis réessaie (access_type=offline+prompt=consent n\'est appliqué qu\'à la première autorisation).');
+    }
+    // Compte + fiche réels récupérés ensuite via l'admin (liste déroulante côté
+    // UI, voir admin.js côté client) — ici on stocke juste le jeton ; l'étape
+    // "choisir quelle fiche" se fait séparément car un compte peut avoir
+    // plusieurs établissements.
+    const refreshTokenEnc = vault.encrypt(tokens.refresh_token);
+    await db.query(
+      `INSERT INTO gbp_connections (account_name, location_name, location_title, refresh_token_enc) VALUES ('', '', 'Connexion en attente de sélection', $1) RETURNING id`,
+      [refreshTokenEnc]
+    );
+    audit(req, 'gbp_connected', {});
+    res.redirect(`/${process.env.ADMIN_SECRET_PATH || 'admin'}/dashboard.html#gbp-connected`);
+  } catch (e) {
+    res.status(502).send(`Erreur lors de l'échange du code Google : ${e.message}`);
+  }
+}));
+
+router.get('/gbp-connections', ah(async (req, res) => {
+  res.json((await db.query(
+    `SELECT g.id, g.account_name, g.location_name, g.location_title, g.client_id, c.name AS client_name, g.created_at
+     FROM gbp_connections g LEFT JOIN clients c ON c.id = g.client_id ORDER BY g.created_at DESC`
+  )).rows);
+}));
+
+// L'admin colle ici le nom de compte/fiche trouvé dans Google Business Profile
+// Manager ou l'explorateur d'API Google (ex: "accounts/1234567", "accounts/1234567/locations/9876543")
+// — pas de sélecteur automatique construit ici : lister les comptes/fiches
+// demande une API Google SÉPARÉE (Account Management API / Business
+// Information API) non couverte par la recherche faite pour cette itération.
+router.post('/gbp-connections/:id/location', superAdminOnly, ah(async (req, res) => {
+  const accountName = str(req.body.accountName, 100);
+  const locationName = str(req.body.locationName, 150);
+  const locationTitle = str(req.body.locationTitle, 200);
+  if (!accountName || !locationName) return res.status(400).json({ error: 'missing_fields' });
+  const { rowCount } = await db.query(
+    'UPDATE gbp_connections SET account_name = $2, location_name = $3, location_title = $4 WHERE id = $1',
+    [idOf(req.params.id), accountName, locationName, locationTitle]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true });
+}));
+
+router.post('/gbp-connections/:id/client', superAdminOnly, ah(async (req, res) => {
+  const { rowCount } = await db.query('UPDATE gbp_connections SET client_id = $2 WHERE id = $1', [idOf(req.params.id), idOf(req.body.clientId) || null]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true });
+}));
+
+router.delete('/gbp-connections/:id', superAdminOnly, ah(async (req, res) => {
+  const { rowCount } = await db.query('DELETE FROM gbp_connections WHERE id = $1', [idOf(req.params.id)]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'gbp_connection_deleted', { connectionId: idOf(req.params.id) });
+  res.json({ ok: true });
+}));
+
+router.post('/gbp-connections/:id/sync', superAdminOnly, ah(async (req, res) => {
+  try {
+    const count = await googleBusinessProfile.syncReviews(idOf(req.params.id));
+    res.json({ ok: true, count });
+  } catch (e) {
+    return res.status(502).json({ error: 'gbp_api_error', message: e.message });
+  }
+}));
+
+router.get('/gbp-connections/:id/reviews', ah(async (req, res) => {
+  res.json((await db.query(
+    'SELECT * FROM gbp_reviews WHERE connection_id = $1 ORDER BY review_create_time DESC NULLS LAST', [idOf(req.params.id)]
+  )).rows);
+}));
+
+router.post('/gbp-reviews/:id/reply', superAdminOnly, ah(async (req, res) => {
+  const review = (await db.query(
+    'SELECT r.*, c.* FROM gbp_reviews r JOIN gbp_connections c ON c.id = r.connection_id WHERE r.id = $1', [idOf(req.params.id)]
+  )).rows[0];
+  if (!review) return res.status(404).json({ error: 'not_found' });
+  const comment = str(req.body.comment, 4000);
+  if (!comment) return res.status(400).json({ error: 'missing_comment' });
+  try {
+    const accessToken = await googleBusinessProfile.getAccessTokenForConnection(review);
+    await googleBusinessProfile.replyToReview(accessToken, review.review_name, comment);
+    await db.query('UPDATE gbp_reviews SET reply_comment = $2 WHERE id = $1', [review.id, comment]);
+    audit(req, 'gbp_review_replied', { reviewId: review.id });
+    res.json({ ok: true });
+  } catch (e) {
+    return res.status(502).json({ error: 'gbp_api_error', message: e.message });
+  }
+}));
+
+// ---- Pages de dons (voir migrations/040_donations.sql, routes/donations.js) ----
+router.get('/donation-pages', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM donation_pages ORDER BY created_at DESC')).rows);
+}));
+
+router.post('/donation-pages', superAdminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const title = str(b.title, 200);
+  const slug = str(b.slug, 100).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!title || !slug) return res.status(400).json({ error: 'missing_fields' });
+  const amounts = Array.isArray(b.suggestedAmountsUsd) && b.suggestedAmountsUsd.length
+    ? b.suggestedAmountsUsd.map(Number).filter(n => Number.isFinite(n) && n > 0).slice(0, 6)
+    : [10, 25, 50, 100];
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO donation_pages (slug, title, description, cover_image_url, suggested_amounts_usd, status)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [slug, title, str(b.description, 1000), str(b.coverImageUrl, 500) || null, amounts, b.status === 'published' ? 'published' : 'draft']
+    );
+    audit(req, 'donation_page_created', { pageId: rows[0].id, slug });
+    res.status(201).json(rows[0]);
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'slug_taken' });
+    throw e;
+  }
+}));
+
+router.post('/donation-pages/:id', superAdminOnly, ah(async (req, res) => {
+  const page = (await db.query('SELECT * FROM donation_pages WHERE id = $1', [idOf(req.params.id)])).rows[0];
+  if (!page) return res.status(404).json({ error: 'not_found' });
+  const b = req.body || {};
+  const status = ['draft', 'published'].includes(b.status) ? b.status : page.status;
+  const { rows } = await db.query(
+    `UPDATE donation_pages SET title=$2, description=$3, cover_image_url=$4, status=$5 WHERE id=$1 RETURNING *`,
+    [page.id, str(b.title, 200) || page.title, str(b.description, 1000), str(b.coverImageUrl, 500) || null, status]
+  );
+  res.json(rows[0]);
+}));
+
+router.get('/donation-pages/:id/donations', ah(async (req, res) => {
+  res.json((await db.query('SELECT * FROM donations WHERE donation_page_id = $1 ORDER BY created_at DESC', [idOf(req.params.id)])).rows);
+}));
+
+// ---- A/B testing de texte/CTA (voir migrations/042_page_variants.sql,
+// routes/pageVariants.js pour le cote public) ----
+router.get('/page-variants', ah(async (req, res) => {
+  const variants = (await db.query('SELECT * FROM page_variants ORDER BY page_key, variant_key')).rows;
+  const counts = (await db.query(
+    `SELECT variant_id, event_type, count(*)::int AS n FROM page_variant_events GROUP BY variant_id, event_type`
+  )).rows;
+  const byVariant = {};
+  for (const c of counts) {
+    byVariant[c.variant_id] = byVariant[c.variant_id] || { impressions: 0, conversions: 0 };
+    byVariant[c.variant_id][c.event_type === 'impression' ? 'impressions' : 'conversions'] = c.n;
+  }
+  res.json(variants.map(v => {
+    const stats = byVariant[v.id] || { impressions: 0, conversions: 0 };
+    return { ...v, impressions: stats.impressions, conversions: stats.conversions, conversionRate: stats.impressions > 0 ? Math.round((stats.conversions / stats.impressions) * 1000) / 10 : null };
+  }));
+}));
+
+router.post('/page-variants', superAdminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const pageKey = str(b.pageKey, 60).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const variantKey = str(b.variantKey, 30).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!pageKey || !variantKey) return res.status(400).json({ error: 'missing_fields' });
+  let overrides;
+  try { overrides = JSON.parse(str(b.overridesJson, 5000) || '{}'); } catch { return res.status(400).json({ error: 'invalid_overrides_json' }); }
+  try {
+    const { rows } = await db.query(
+      'INSERT INTO page_variants (page_key, variant_key, label, overrides) VALUES ($1,$2,$3,$4) RETURNING *',
+      [pageKey, variantKey, str(b.label, 100), JSON.stringify(overrides)]
+    );
+    audit(req, 'page_variant_created', { variantId: rows[0].id, pageKey, variantKey });
+    res.status(201).json(rows[0]);
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'variant_key_taken' });
+    throw e;
+  }
+}));
+
+router.post('/page-variants/:id/toggle', superAdminOnly, ah(async (req, res) => {
+  const { rows } = await db.query('UPDATE page_variants SET active = NOT active WHERE id = $1 RETURNING active', [idOf(req.params.id)]);
+  if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true, active: rows[0].active });
+}));
+
+router.delete('/page-variants/:id', superAdminOnly, ah(async (req, res) => {
+  const { rowCount } = await db.query('DELETE FROM page_variants WHERE id = $1', [idOf(req.params.id)]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true });
+}));
+
 // ---- Audits (Audit Boomerang submissions) ----
 router.get('/audits', ah(async (req, res) => {
   res.json((await db.query('SELECT * FROM audits ORDER BY created_at DESC')).rows);
@@ -328,11 +775,30 @@ router.get('/audits', ah(async (req, res) => {
 // la clé elle-même (même principe que les mots de passe temporaires ailleurs dans ce projet).
 router.get('/agencies', ah(async (req, res) => {
   const rows = (await db.query(
-    `SELECT a.id, a.name, a.created_at AS "createdAt", a.last_used_at AS "lastUsedAt", count(c.id) AS "clientCount"
+    `SELECT a.id, a.name, a.display_name AS "displayName", a.logo_url AS "logoUrl", a.primary_color AS "primaryColor",
+            a.support_email AS "supportEmail", a.created_at AS "createdAt", a.last_used_at AS "lastUsedAt", count(c.id) AS "clientCount"
      FROM agencies a LEFT JOIN clients c ON c.agency_id = a.id
      GROUP BY a.id ORDER BY a.created_at ASC`
   )).rows;
   res.json(rows);
+}));
+
+// Marque blanche (voir migrations/041_agency_branding.sql) - NULL partout
+// laisse le look Zile Group par defaut, aucune agence n'est obligee d'en avoir.
+router.post('/agencies/:id/branding', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id || !(await db.query('SELECT id FROM agencies WHERE id = $1', [id])).rows[0]) {
+    return res.status(404).json({ error: 'not_found' });
+  }
+  const b = req.body || {};
+  const primaryColor = str(b.primaryColor, 20);
+  if (primaryColor && !/^#[0-9a-fA-F]{6}$/.test(primaryColor)) return res.status(400).json({ error: 'invalid_color' });
+  await db.query(
+    'UPDATE agencies SET display_name = $2, logo_url = $3, primary_color = $4, support_email = $5 WHERE id = $1',
+    [id, str(b.displayName, 120) || null, str(b.logoUrl, 500) || null, primaryColor || null, mail(b.supportEmail) || null]
+  );
+  audit(req, 'agency_branding_updated', { agencyId: id });
+  res.json({ ok: true });
 }));
 
 router.post('/agencies', superAdminOnly, ah(async (req, res) => {
@@ -408,6 +874,91 @@ router.post('/clients', superAdminOnly, ah(async (req, res) => {
 
   audit(req, 'client_created', { clientId });
   res.status(201).json({ ok: true, clientId });
+}));
+
+// ---- Coffre documentaire client (voir migrations/034_client_documents.sql,
+// routes/documents.js pour le côté client) — même discipline de sécurité que
+// la vidéothèque partenaire : nom de fichier aléatoire sur disque, type réel
+// vérifié par ses octets, jamais confiance dans ce que le navigateur déclare.
+const DOCS_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'documents');
+fs.mkdirSync(DOCS_UPLOAD_DIR, { recursive: true, mode: 0o750 });
+const docsUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, DOCS_UPLOAD_DIR),
+    filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString('hex') + '.part'),
+  }),
+  limits: { fileSize: (+process.env.MAX_DOCUMENT_MB || 25) * 1024 * 1024, files: 1, fields: 5 },
+  fileFilter: (req, file, cb) => (docTypes.ALLOWED_DOCS[file.mimetype] ? cb(null, true) : cb(new Error('invalid_file_type'))),
+});
+
+router.get('/documents', ah(async (req, res) => {
+  const rows = (await db.query(
+    `SELECT d.*, c.name AS client_name FROM client_documents d JOIN clients c ON c.id = d.client_id ORDER BY d.created_at DESC`
+  )).rows;
+  res.json(rows);
+}));
+
+// Facturation a l'usage : quota de stockage reellement applique par client
+// (voir routes/documents.js GET /quota pour la version client) - visibilite
+// agence sur qui approche de la limite.
+router.get('/documents-storage-usage', ah(async (req, res) => {
+  const quotaBytes = (+process.env.CLIENT_DOCUMENT_QUOTA_MB || 500) * 1024 * 1024;
+  const rows = (await db.query(
+    `SELECT c.id AS client_id, c.name AS client_name, COALESCE(SUM(d.size), 0) AS used_bytes
+     FROM clients c LEFT JOIN client_documents d ON d.client_id = c.id
+     GROUP BY c.id, c.name ORDER BY used_bytes DESC`
+  )).rows;
+  res.json(rows.map(r => ({ clientId: r.client_id, clientName: r.client_name, usedBytes: Number(r.used_bytes), quotaBytes, percentUsed: Math.round((Number(r.used_bytes) / quotaBytes) * 1000) / 10 })));
+}));
+
+router.post('/documents', superAdminOnly, ah(async (req, res) => {
+  docsUpload.single('file')(req, res, async (err) => {
+    const tmp = req.file && req.file.path;
+    const fail = (status, code, message) => { if (tmp) fs.unlink(tmp, () => {}); return res.status(status).json({ error: code, message }); };
+    const clientId = idOf(req.body.clientId);
+    if (!clientId) return fail(400, 'missing_client', 'Choisis un client.');
+    if (err) return fail(400, 'upload_failed', 'Fichier invalide ou trop volumineux.');
+    if (!req.file) return fail(400, 'no_file', 'Aucun fichier reçu.');
+
+    const expected = docTypes.ALLOWED_DOCS[req.file.mimetype];
+    const ext = docTypes.sniffDoc(tmp, expected);
+    if (!ext) { sec.log('document_rejected_content', req, { clientId, declared: req.file.mimetype }); return fail(400, 'invalid_file_type', 'Le contenu du fichier ne correspond pas à un type autorisé.'); }
+
+    const filename = crypto.randomUUID() + '.' + ext;
+    try { fs.renameSync(tmp, path.join(DOCS_UPLOAD_DIR, filename)); } catch (e) { return fail(500, 'server_error', 'Erreur serveur, réessaie.'); }
+
+    const originalName = path.basename(String(req.file.originalname)).replace(new RegExp('[\u0000-\u001f<>"\\/]', 'g'), '_').slice(0, 150);
+    const { rows } = await db.query(
+      `INSERT INTO client_documents (client_id, uploaded_by, uploader_label, filename, original_name, ext, size, description)
+       VALUES ($1,'admin','Zile Group',$2,$3,$4,$5,$6) RETURNING id`,
+      [clientId, filename, originalName, ext, req.file.size, str(req.body.description, 300)]
+    );
+    audit(req, 'document_uploaded', { clientId, documentId: rows[0].id });
+    res.status(201).json({ ok: true, id: rows[0].id });
+  });
+}));
+
+router.get('/documents/:id/download', ah(async (req, res) => {
+  const doc = (await db.query('SELECT * FROM client_documents WHERE id = $1', [idOf(req.params.id)])).rows[0];
+  if (!doc) return res.status(404).send('Document introuvable.');
+  const filePath = path.join(DOCS_UPLOAD_DIR, doc.filename);
+  if (!filePath.startsWith(DOCS_UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) return res.status(404).send('Fichier introuvable sur le disque.');
+  res.set({
+    'Content-Type': docTypes.DOC_MIME_BY_EXT[doc.ext] || 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="document-${doc.id}.${doc.ext}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+  });
+  res.sendFile(filePath, { dotfiles: 'deny' });
+}));
+
+router.delete('/documents/:id', superAdminOnly, ah(async (req, res) => {
+  const doc = (await db.query('SELECT * FROM client_documents WHERE id = $1', [idOf(req.params.id)])).rows[0];
+  if (!doc) return res.status(404).json({ error: 'not_found' });
+  await db.query('DELETE FROM client_documents WHERE id = $1', [doc.id]);
+  fs.unlink(path.join(DOCS_UPLOAD_DIR, doc.filename), () => {});
+  audit(req, 'document_deleted', { documentId: doc.id });
+  res.json({ ok: true });
 }));
 
 // ---- Blueprints sectoriels 1-clic (voir lib/sectorBlueprints.js) ----

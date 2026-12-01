@@ -17,6 +17,16 @@ router.get('/data', requireAuth, ah(async (req, res) => {
   const client = (await db.query('SELECT * FROM clients WHERE id = $1', [clientId])).rows[0];
   if (!client) return res.status(404).json({ error: 'client_not_found' });
 
+  // Marque blanche (voir migrations/041_agency_branding.sql) - NULL partout si
+  // l'agence (ou l'agence bootstrap "Zile Group" elle-meme) n'a rien personnalise,
+  // l'Espace Client garde alors son look par defaut sans rien a verifier cote front.
+  const agency = (await db.query(
+    'SELECT display_name, logo_url, primary_color, support_email FROM agencies WHERE id = $1', [client.agency_id]
+  )).rows[0];
+  const branding = agency ? {
+    displayName: agency.display_name, logoUrl: agency.logo_url, primaryColor: agency.primary_color, supportEmail: agency.support_email,
+  } : null;
+
   const projectRows = (await db.query('SELECT * FROM projects WHERE client_id = $1', [clientId])).rows;
   const projects = await Promise.all(projectRows.map(async p => ({
     ...p,
@@ -90,7 +100,14 @@ router.get('/data', requireAuth, ah(async (req, res) => {
   const walletRow = await wallet.getWallet(clientId);
   const walletInfo = { balanceUsd: Number(walletRow.balance_usd), bonusRate: wallet.BONUS_RATE };
 
-  res.json({ client, projects, calendar, chatbotStats, invoices, ledger, paymentProviders, wallet: walletInfo });
+  // Missions à fonds bloqués où CE client est la marque qui sponsorise (voir
+  // routes/escrow.js) — absent pour la quasi-totalité des clients (champ
+  // optionnel côté admin), donc toujours un tableau, jamais une erreur.
+  const escrowMissions = (await db.query(
+    'SELECT * FROM escrow_missions WHERE brand_client_id = $1 ORDER BY created_at DESC', [clientId]
+  )).rows;
+
+  res.json({ client, projects, calendar, chatbotStats, invoices, ledger, paymentProviders, wallet: walletInfo, escrowMissions, branding });
 }));
 
 module.exports = router;

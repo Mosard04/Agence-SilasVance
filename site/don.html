@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Faire un don — Zile Group</title>
+<meta name="description" content="Soutenez une cause en quelques clics — paiement sécurisé, reçu automatique.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.amount-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:16px 0; }
+.amount-btn{ padding:14px; border-radius:10px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-family:var(--mono); font-weight:700; cursor:pointer; }
+.amount-btn.active{ border-color:var(--gold); box-shadow:0 0 0 1px var(--gold); color:var(--gold); }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="logo"><span class="dot-mkt">●</span><span class="dot-auto">●</span> Zile<span style="color:var(--text-muted)">Group</span></a>
+    <div class="nav-links"><a href="contact.html">Nous contacter</a></div>
+  </div>
+</nav>
+
+<section class="section" style="padding-top:60px;">
+  <div class="wrap" style="max-width:560px;">
+    <div id="don-content">
+      <p class="eyebrow">Chargement...</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Marketing de performance &amp; automatisation IA, depuis Haïti.</span>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
+
+<script src="assets/don.js"></script>
+<script src="/assets/zile-nav.js"></script>
+</body>
+</html>

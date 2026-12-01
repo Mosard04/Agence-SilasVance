@@ -83,7 +83,7 @@ fr: {
   "about.press.h2":"Logo, couleurs, visuels — en libre téléchargement",
   "about.press.p":"Presse, partenaires, futurs collaborateurs : tous nos éléments de marque sont ici, prêts à l'emploi.",
   "about.press.cta":"Télécharger le kit média (.zip)",
-  "nav.pricing":"Tarifs",
+  "nav.pricing":"Tarifs","nav.quote":"Devis","nav.blog":"Blog","nav.resources":"Ressources",
 
   /* ---- PRICING ---- */
   "pricing.eyebrow":"Tarifs",
@@ -116,6 +116,38 @@ fr: {
   "bundle.f3":"Accompagnement dédié","bundle.f4":"Facturation adaptée (USD/EUR/HTG)","bundle.cta":"Discuter de mon projet",
 
   "pricing.note":"Tous les forfaits incluent la garantie 7 jours et aucun engagement au-delà du premier mois.",
+
+  /* ---- CONFIGURATEUR DE DEVIS ---- */
+  "quote.eyebrow":"Configurateur de devis",
+  "quote.h1":"Configure ton projet, obtiens une fourchette de prix en 30 secondes",
+  "quote.p":"Choisis un département, ajoute ce dont tu as besoin — le prix est calculé en direct, sans inscription. On affine ensemble lors de l'audit gratuit.",
+  "quote.step1":"1. Choisis un département",
+  "quote.step2":"2. Choisis un forfait de départ",
+  "quote.step3":"3. Ajoute des options (facultatif)",
+  "quote.estimate.title":"Estimation",
+  "quote.estimate.monthly":"/mois",
+  "quote.estimate.once":"projet unique",
+  "quote.estimate.placeholder":"Choisis un département pour voir ton estimation.",
+  "quote.form.title":"Recevoir ce devis par e-mail",
+  "quote.form.name":"Nom complet","quote.form.email":"E-mail","quote.form.company":"Entreprise (optionnel)","quote.form.phone":"Téléphone (optionnel)","quote.form.message":"Précisions sur ton projet (optionnel)",
+  "quote.form.submit":"Recevoir mon devis",
+  "quote.form.sending":"Envoi...",
+  "quote.form.ok":"Devis envoyé ! Un membre de l'équipe te recontacte sous 48h avec un devis détaillé.",
+  "quote.form.err.fields":"Nom, e-mail et département requis.",
+  "quote.form.err.email":"Adresse e-mail invalide.",
+  "quote.form.err.generic":"Erreur — réessaie dans un instant.",
+
+  /* ---- BLOG ---- */
+  "blog.eyebrow":"Blog",
+  "blog.h1":"Marketing, automatisation IA & développement",
+  "blog.p":"Conseils pratiques et retours d'expérience de l'équipe Zile Group.",
+  "blog.empty":"Aucun article publié pour l'instant.",
+
+  /* ---- RESSOURCES / LEAD MAGNETS ---- */
+  "res.eyebrow":"Ressources gratuites",
+  "res.h1":"Guides et checklists, gratuits et concrets",
+  "res.p":"Laisse ton e-mail pour débloquer le téléchargement — aucune carte bancaire, aucun piège.",
+  "res.empty":"Aucune ressource disponible pour l'instant.",
 
   /* ---- ECONOMIC IMPACT (About page) ---- */
   "about.econ.eyebrow":"Pourquoi ça compte économiquement",
@@ -418,7 +450,7 @@ en: {
   "about.press.h2":"Logo, colors, assets — free to download",
   "about.press.p":"Press, partners, future collaborators: all our brand assets are here, ready to use.",
   "about.press.cta":"Download media kit (.zip)",
-  "nav.pricing":"Pricing",
+  "nav.pricing":"Pricing","nav.quote":"Quote","nav.blog":"Blog","nav.resources":"Resources",
 
   "pricing.eyebrow":"Pricing",
   "pricing.h1":"A clear grid, not a mystery",
@@ -450,6 +482,38 @@ en: {
   "bundle.f3":"Dedicated support","bundle.f4":"Flexible billing (USD/EUR/HTG)","bundle.cta":"Discuss my project",
 
   "pricing.note":"Every plan includes the 7-day guarantee and no commitment beyond the first month.",
+
+  /* ---- QUOTE CONFIGURATOR ---- */
+  "quote.eyebrow":"Quote configurator",
+  "quote.h1":"Configure your project, get a price range in 30 seconds",
+  "quote.p":"Pick a department, add what you need — the price is calculated live, no signup. We'll refine it together during the free audit.",
+  "quote.step1":"1. Pick a department",
+  "quote.step2":"2. Pick a starting plan",
+  "quote.step3":"3. Add options (optional)",
+  "quote.estimate.title":"Estimate",
+  "quote.estimate.monthly":"/month",
+  "quote.estimate.once":"one-time project",
+  "quote.estimate.placeholder":"Pick a department to see your estimate.",
+  "quote.form.title":"Get this quote by email",
+  "quote.form.name":"Full name","quote.form.email":"Email","quote.form.company":"Company (optional)","quote.form.phone":"Phone (optional)","quote.form.message":"Details about your project (optional)",
+  "quote.form.submit":"Get my quote",
+  "quote.form.sending":"Sending...",
+  "quote.form.ok":"Quote sent! A team member will reach out within 48h with a detailed quote.",
+  "quote.form.err.fields":"Name, email, and department are required.",
+  "quote.form.err.email":"Invalid email address.",
+  "quote.form.err.generic":"Error — try again in a moment.",
+
+  /* ---- BLOG ---- */
+  "blog.eyebrow":"Blog",
+  "blog.h1":"Marketing, AI automation & development",
+  "blog.p":"Practical advice and lessons learned from the Zile Group team.",
+  "blog.empty":"No articles published yet.",
+
+  /* ---- RESOURCES / LEAD MAGNETS ---- */
+  "res.eyebrow":"Free resources",
+  "res.h1":"Practical, free guides and checklists",
+  "res.p":"Leave your email to unlock the download — no credit card, no catch.",
+  "res.empty":"No resources available yet.",
 
   "about.econ.eyebrow":"Why this matters economically",
   "about.econ.h2":"Most of every dollar spent here stays in the local economy",
@@ -732,7 +796,7 @@ es: {
   "about.press.h2":"Logo, colores, recursos — de descarga libre",
   "about.press.p":"Prensa, socios, futuros colaboradores: todos nuestros elementos de marca están aquí, listos para usar.",
   "about.press.cta":"Descargar kit de prensa (.zip)",
-  "nav.pricing":"Precios",
+  "nav.pricing":"Precios","nav.quote":"Cotización","nav.blog":"Blog","nav.resources":"Recursos",
 
   "pricing.eyebrow":"Precios",
   "pricing.h1":"Una tabla clara, no un misterio",
@@ -764,6 +828,38 @@ es: {
   "bundle.f3":"Acompañamiento dedicado","bundle.f4":"Facturación flexible (USD/EUR/HTG)","bundle.cta":"Hablar de mi proyecto",
 
   "pricing.note":"Todos los planes incluyen la garantía de 7 días y sin compromiso más allá del primer mes.",
+
+  /* ---- CONFIGURADOR DE COTIZACIÓN ---- */
+  "quote.eyebrow":"Configurador de cotización",
+  "quote.h1":"Configura tu proyecto, obtén un rango de precio en 30 segundos",
+  "quote.p":"Elige un departamento, añade lo que necesitas — el precio se calcula en vivo, sin registro. Lo afinamos juntos durante la auditoría gratuita.",
+  "quote.step1":"1. Elige un departamento",
+  "quote.step2":"2. Elige un plan de partida",
+  "quote.step3":"3. Añade opciones (opcional)",
+  "quote.estimate.title":"Estimación",
+  "quote.estimate.monthly":"/mes",
+  "quote.estimate.once":"proyecto único",
+  "quote.estimate.placeholder":"Elige un departamento para ver tu estimación.",
+  "quote.form.title":"Recibir esta cotización por correo",
+  "quote.form.name":"Nombre completo","quote.form.email":"Correo","quote.form.company":"Empresa (opcional)","quote.form.phone":"Teléfono (opcional)","quote.form.message":"Detalles de tu proyecto (opcional)",
+  "quote.form.submit":"Recibir mi cotización",
+  "quote.form.sending":"Enviando...",
+  "quote.form.ok":"¡Cotización enviada! Un miembro del equipo te contactará en 48h con una cotización detallada.",
+  "quote.form.err.fields":"Nombre, correo y departamento son obligatorios.",
+  "quote.form.err.email":"Dirección de correo inválida.",
+  "quote.form.err.generic":"Error — inténtalo de nuevo en un momento.",
+
+  /* ---- BLOG ---- */
+  "blog.eyebrow":"Blog",
+  "blog.h1":"Marketing, automatización IA y desarrollo",
+  "blog.p":"Consejos prácticos y aprendizajes del equipo Zile Group.",
+  "blog.empty":"Aún no hay artículos publicados.",
+
+  /* ---- RECURSOS / LEAD MAGNETS ---- */
+  "res.eyebrow":"Recursos gratuitos",
+  "res.h1":"Guías y checklists, gratis y prácticas",
+  "res.p":"Deja tu correo para desbloquear la descarga — sin tarjeta, sin trampa.",
+  "res.empty":"Aún no hay recursos disponibles.",
 
   "about.econ.eyebrow":"Por qué esto importa económicamente",
   "about.econ.h2":"La mayor parte de cada dólar gastado aquí se queda en la economía local",
