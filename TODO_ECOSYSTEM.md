@@ -41,6 +41,29 @@ Les 3 points ci-dessous sont faits et testés en réel. Il ne reste plus aucun c
 
 ---
 
+## 2.5 État complet du reste — documentation, PAS une liste à construire
+
+Ces points ne rentrent pas dans "à coder maintenant" : soit ils sont volontairement en pause (🛑, voir la règle de déclenchement plus bas), soit ce sont des manques de CONTENU, pas de code (⚠️). Gardés ici pour qu'on ait une vue complète du projet sans se mentir sur ce qui est réellement prêt.
+
+### Ce qui est codé mais pas encore prouvé par du contenu réel
+- ⚠️ **Baromètre Digital Haïti** — la méthodologie est honnête, mais la page dit elle-même "pas encore de classement". Le formulaire de capture (2.3) aide à construire une liste d'attente, mais ce n'est toujours pas un atout de crédibilité tant qu'aucun classement réel n'existe.
+- ⚠️ **Bibliothèque d'études de cas** — infrastructure prête (formulaire admin, publication RAG), 0 étude de cas en base. Reste bloqué par l'absence de premier client livré, pas par le code.
+- 📋 **Blueprints sectoriels 1-clic** (dont "éducatif") — une checklist de projets à instancier pour démarrer un client, PAS un workflow qui s'exécute seul. Ne jamais le présenter comme une automatisation à un prospect.
+
+### 🛑 Volontairement en pause (ne pas construire sans demande client confirmée)
+- 7 personas d'agents IA (copywriter, directeur artistique, monteur vidéo, secrétaire WhatsApp, SDR, finance) existent dans `agentPrompts.js` mais ne sont branchés à aucune route — inutilisables aujourd'hui.
+- Scoring prédictif de leads, agent SDR d'enrichissement, générateur de devis pour les clients de l'agence, générateur de contrats, assistant conversationnel CRM.
+- Les 11 automatisations verticales par secteur (e-commerce, immobilier, santé, finance, SaaS, RH, juridique, EdTech, logistique, ONG, B2B2B) — aucune n'est une vraie automatisation, seul le texte des blueprints existe pour certaines.
+- Email marketing en masse, création de campagnes Meta Ads, génération d'articles de blog par IA, retargeting catalogue, tunnel webinaire, parrainage/affiliation.
+- **Règle de déclenchement inchangée** : dès que 2 clients différents, prêts à payer, demandent le même point, il repasse en section "à coder maintenant".
+
+### Ce qu'il faut produire — contenu, pas du code
+6. **2-3 vraies pièces de contenu du futur studio interne, sur la marque Zile Group elle-même** — preuve sociale ET démonstration vivante de compétence, sans attendre un client payant pour le studio. *Je ne peux pas fabriquer ça à ta place (ce serait inventer une preuve sociale) — mais je peux t'aider à structurer le brief de production dès que tu es prêt.*
+7. **2-3 articles de blog réellement écrits (ou relus sérieusement)** — le CMS existe déjà, il manque le fond. Un blog vide ou creux fait perdre confiance immédiatement. *Je peux rédiger un premier brouillon honnête et utile (sans chiffre ni résultat inventé) si tu veux un point de départ — dis-le-moi et je le fais maintenant.*
+8. **Présence sociale active et cohérente (LinkedIn/Instagram)** — un prospect qui trouve des comptes vides annule la confiance gagnée sur le site. *Ça demande une vraie présence humaine récurrente, je ne peux pas la simuler.*
+
+---
+
 ## 3. Déjà codé, attend seulement des clés API / comptes à créer
 
 | Service | Pourquoi | Compte à créer | Où configurer |
