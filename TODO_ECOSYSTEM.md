@@ -15,7 +15,9 @@ Sécurité (Zero-Trust, vault AES-256-GCM, anti-CSRF, audit immuable), CRM/Espac
 
 ---
 
-## 2. À coder maintenant
+## 2. À coder maintenant — ✅ TOUT TERMINÉ
+
+Les 3 points ci-dessous sont faits et testés en réel. Il ne reste plus aucun code à écrire pour ce MVP — seulement la section 3 (clés API/comptes externes) pour que tout passe en production.
 
 ### 2.1 Fermer l'écart WhatsApp-IA ✅ TERMINÉ
 - [x] Webhook WhatsApp entrant branché sur la même logique que le Neuro-Closer (voir `lib/whatsappAgent.js`, migration `043_whatsapp_agent.sql`) : réponse Claude réelle, RAG, `capture_lead`, réutilise `SYSTEM_PROMPT`/outils exportés depuis `routes/neuroCloser.js`.
@@ -26,12 +28,16 @@ Sécurité (Zero-Trust, vault AES-256-GCM, anti-CSRF, audit immuable), CRM/Espac
 - [x] Test réel effectué : webhook signé → message stocké → agent déclenché → appel Claude réel atteint (401 avec clé de test, erreur propre) → tentative d'envoi WhatsApp réelle (erreur propre, credentials de test) → session créée correctement en base, aucun crash. Données et fausses clés de test nettoyées après coup.
 - NOTE : la vraie validation de bout en bout (réponse réellement reçue sur un téléphone) n'est possible qu'avec une vraie clé Anthropic + un vrai numéro Meta Business — voir section 3.
 
-### 2.2 Rendre la preuve publique visible dès qu'elle existe
-- [ ] Ajouter de nouvelles catégories réelles au compteur de stats public (ex. "packs WhatsApp livrés", "audits gratuits réalisés").
-- [ ] Vérifier/ajouter un formulaire admin simple pour remplir une étude de cas (`case_studies`) sans écrire du SQL à la main.
+### 2.2 Rendre la preuve publique visible dès qu'elle existe ✅ TERMINÉ
+- [x] Nouvelles catégories réelles ajoutées à `GET /api/stats/counters` : `realDiagnostics` (sessions qualifiées Neuro-Closer + agent WhatsApp, comptées en direct) et `caseStudiesPublished` (`case_studies` publiées) — jamais saisies à la main, toujours recalculées depuis la base.
+- [x] `site/assets/counter-band.js` n'affiche que les compteurs réellement non-nuls (évite d'afficher un "0" qui se lirait comme "aucune activité") ; message honnête conservé si tout est à zéro.
+- [x] Formulaire admin de création/édition/publication d'étude de cas déjà existant et fonctionnel (`admin/assets/admin.js`, vue "Études de cas") — vérifié, rien à ajouter.
+- [x] Test réel : compteur à 0 → message honnête affiché ; 2 sessions qualifiées insérées → seul "2 diagnostics qualifiés" s'affiche, le reste reste masqué ; donnée nettoyée après test, cache applicatif vidé et revérifié à 0.
 
-### 2.3 Baromètre Digital Haïti
-- [ ] Remplacer "pas encore de classement" par une collecte d'e-mails ("être notifié à la sortie du premier classement") — réutilise l'infra lead déjà existante.
+### 2.3 Baromètre Digital Haïti ✅ TERMINÉ
+- [x] Formulaire de capture ("être notifié à la sortie du premier classement") ajouté directement dans la carte d'explication de `site/barometre.html` — réutilise `POST /api/leads` déjà existant (branch `marketing`, message fixe), zéro nouvelle route, zéro nouvelle table.
+- [x] Piège à robots (`website`) et validations déjà en place côté `routes/leads.js` réutilisés tels quels.
+- [x] Test réel : formulaire rempli et soumis dans le navigateur → message de succès affiché → ligne vérifiée dans `leads` (bon nom, email, branch, message) → donnée de test supprimée après coup.
 
 ---
 

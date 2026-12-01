@@ -45,6 +45,16 @@
     <div class="card" style="border-color:var(--gold);">
       <h3 style="font-size:16px;">Pourquoi cette page n'affiche pas encore de classement</h3>
       <p style="color:var(--text-muted); margin-top:10px; font-size:14.5px;">Publier un palmarès d'entreprises ou de personnalités réelles sans données vérifiées serait injuste envers elles, et nuirait à notre propre crédibilité. Cette page présente donc la méthodologie d'abord — le classement lui-même n'apparaîtra que lorsque nous aurons collecté des données réelles, avec le consentement des entités concernées quand c'est nécessaire.</p>
+      <div id="baro-notify-form" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--line);">
+        <p style="font-size:14px; font-weight:600;">Être notifié à la sortie du premier classement</p>
+        <form id="baro-notify" style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap;">
+          <input id="baro-name" type="text" placeholder="Nom" required style="flex:1; min-width:140px; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          <input id="baro-email" type="email" placeholder="E-mail" required style="flex:1; min-width:180px; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-size:14px;">
+          <input id="baro-website" type="text" name="website" autocomplete="off" tabindex="-1" style="position:absolute; left:-9999px;" aria-hidden="true">
+          <button type="submit" id="baro-submit" class="btn-lg" style="border:none; cursor:pointer; background:var(--gold); color:#241a05;">Me notifier</button>
+        </form>
+        <p id="baro-msg" style="display:none; margin-top:10px; font-size:13.5px;"></p>
+      </div>
     </div>
   </div>
 </section>
@@ -108,6 +118,7 @@
   </div>
 </footer>
 
+<script src="assets/baro-notify.js"></script>
 <script src="/assets/zile-nav.js"></script>
 </body>
 </html>

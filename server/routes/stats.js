@@ -61,6 +61,25 @@ async function readLocal() {
   };
 }
 
+// Compteurs réels, calculés directement depuis l'activité en base — distincts des
+// 3 compteurs ci-dessus (saisis à la main ou via Airtable, donc potentiellement
+// approximatifs). Voir TODO_ECOSYSTEM.md, "Rendre la preuve publique visible dès
+// qu'elle existe" : ceux-ci ne peuvent jamais afficher un chiffre inventé, ils
+// comptent des lignes réelles, pas plus.
+async function readRealCounts() {
+  const [diagnostics, caseStudies] = await Promise.all([
+    db.query(
+      `SELECT (SELECT count(*) FROM neuro_closer_sessions WHERE status = 'qualified')
+            + (SELECT count(*) FROM whatsapp_agent_sessions WHERE status = 'qualified') AS total`
+    ),
+    db.query(`SELECT count(*) AS total FROM case_studies WHERE published = true`),
+  ]);
+  return {
+    realDiagnostics: Number(diagnostics.rows[0].total) || 0,
+    caseStudiesPublished: Number(caseStudies.rows[0].total) || 0,
+  };
+}
+
 router.get('/counters', ah(async (req, res) => {
   const cached = await cache.get(CACHE_KEY);
   if (cached) return res.json(cached);
@@ -72,6 +91,8 @@ router.get('/counters', ah(async (req, res) => {
     // Airtable unreachable/misconfigured — fall through to local data rather than error out.
   }
   if (!data) data = await readLocal();
+
+  Object.assign(data, await readRealCounts());
 
   await cache.set(CACHE_KEY, data, CACHE_TTL);
   res.json(data);
