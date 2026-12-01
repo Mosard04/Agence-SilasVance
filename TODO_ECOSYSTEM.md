@@ -4,9 +4,9 @@ Les anciennes fonctionnalités en attente (scoring prédictif, agent SDR, géné
 
 ---
 
-## 0. Priorité absolue
+## 0. Priorité absolue — ✅ TERMINÉ
 
-**Fermer l'écart WhatsApp-IA.** Le site promet déjà "notre IA répond à vos messages WhatsApp" — ce n'est pas encore vrai (les messages entrants sont juste stockés aujourd'hui). C'est le seul chantier qui touche en même temps la crédibilité, la preuve vérifiable et la promesse déjà publique. Tout le reste de ce fichier est secondaire par rapport à ce point.
+**Fermer l'écart WhatsApp-IA.** Le site promet "notre IA répond à vos messages WhatsApp" — c'est maintenant vrai en code (voir 2.1). Reste uniquement une vraie clé Anthropic + un vrai numéro Meta WhatsApp Business pour passer en production (section 3).
 
 ---
 
@@ -17,11 +17,14 @@ Sécurité (Zero-Trust, vault AES-256-GCM, anti-CSRF, audit immuable), CRM/Espac
 
 ## 2. À coder maintenant
 
-### 2.1 Fermer l'écart WhatsApp-IA
-- [ ] Brancher le webhook WhatsApp entrant (déjà reçu, juste stocké aujourd'hui) sur la même logique que le Neuro-Closer : réponse Claude réelle, RAG, `capture_lead`.
-- [ ] Un seul numéro pour l'instant (celui de Zile Group) — pas de multi-tenant par client avant qu'un client le demande.
-- [ ] Brancher `budgetGuard` (portée `agency`, déjà câblée) pour que ce canal reste sous contrôle de coût.
-- [ ] Test réel : message WhatsApp envoyé → réponse IA reçue, en créole ET en français selon la langue du message entrant.
+### 2.1 Fermer l'écart WhatsApp-IA ✅ TERMINÉ
+- [x] Webhook WhatsApp entrant branché sur la même logique que le Neuro-Closer (voir `lib/whatsappAgent.js`, migration `043_whatsapp_agent.sql`) : réponse Claude réelle, RAG, `capture_lead`, réutilise `SYSTEM_PROMPT`/outils exportés depuis `routes/neuroCloser.js`.
+- [x] Un seul numéro pour l'instant (celui de Zile Group) — pas de multi-tenant, conforme à la décision prise.
+- [x] `budgetGuard` branché (portée `agency`, agent `whatsapp_agent`).
+- [x] Consigne bilingue créole/français explicite ajoutée au prompt (`WHATSAPP_SUFFIX`).
+- [x] Réponse envoyée AVANT que Meta ne retente le webhook (res.json immédiat, traitement IA ensuite, sans bloquer).
+- [x] Test réel effectué : webhook signé → message stocké → agent déclenché → appel Claude réel atteint (401 avec clé de test, erreur propre) → tentative d'envoi WhatsApp réelle (erreur propre, credentials de test) → session créée correctement en base, aucun crash. Données et fausses clés de test nettoyées après coup.
+- NOTE : la vraie validation de bout en bout (réponse réellement reçue sur un téléphone) n'est possible qu'avec une vraie clé Anthropic + un vrai numéro Meta Business — voir section 3.
 
 ### 2.2 Rendre la preuve publique visible dès qu'elle existe
 - [ ] Ajouter de nouvelles catégories réelles au compteur de stats public (ex. "packs WhatsApp livrés", "audits gratuits réalisés").

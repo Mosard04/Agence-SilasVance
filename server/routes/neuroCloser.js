@@ -380,4 +380,12 @@ router.post('/:sessionId/book', ah(async (req, res) => {
   res.json({ ok: true, slot: rows[0] });
 }));
 
+// SYSTEM_PROMPT/CAPTURE_LEAD_TOOL/les outils hébergés sont réexportés pour que
+// lib/whatsappAgent.js réutilise exactement la même logique de diagnostic au lieu
+// de la dupliquer — voir TODO_ECOSYSTEM.md, "Fermer l'écart WhatsApp-IA".
 module.exports = router;
+module.exports.SYSTEM_PROMPT = SYSTEM_PROMPT;
+module.exports.CAPTURE_LEAD_TOOL = CAPTURE_LEAD_TOOL;
+module.exports.WEB_SEARCH_TOOL = WEB_SEARCH_TOOL;
+module.exports.WEB_FETCH_TOOL = WEB_FETCH_TOOL;
+module.exports.branchFor = branchFor;

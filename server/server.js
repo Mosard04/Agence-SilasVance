@@ -175,19 +175,33 @@ app.post('/api/webhooks/whatsapp', express.raw({ type: 'application/json' }), as
   let payload;
   try { payload = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).send('payload invalide'); }
 
+  const inbound = [];
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       const value = change.value || {};
       for (const msg of value.messages || []) {
+        const body = (msg.text && msg.text.body) || '';
         await db.query(
           `INSERT INTO whatsapp_messages (direction, wa_message_id, from_number, to_number, body, raw_payload)
            VALUES ('inbound',$1,$2,$3,$4,$5)`,
-          [msg.id, msg.from, (value.metadata && value.metadata.display_phone_number) || '', (msg.text && msg.text.body) || '', JSON.stringify(msg)]
+          [msg.id, msg.from, (value.metadata && value.metadata.display_phone_number) || '', body, JSON.stringify(msg)]
         );
+        if (body) inbound.push({ from: msg.from, body });
       }
     }
   }
+  // Répond à Meta IMMÉDIATEMENT (Meta retente le webhook s'il ne reçoit pas un 200
+  // assez vite) — la réponse de l'agent IA (appel Claude, quelques secondes) se fait
+  // ensuite, sans bloquer cette réponse. Voir lib/whatsappAgent.js pour la fermeture
+  // de l'écart "message reçu mais jamais répondu" (TODO_ECOSYSTEM.md).
   res.json({ received: true });
+
+  for (const { from, body } of inbound) {
+    const whatsappAgent = require('./lib/whatsappAgent');
+    whatsappAgent.handleInboundMessage(req, { fromNumber: from, body }).catch(err => {
+      console.error('Agent WhatsApp — échec du traitement du message entrant :', err.message);
+    });
+  }
 });
 
 app.use(express.json({ limit: '100kb' })); // caps payload size — blocks oversized-body abuse
