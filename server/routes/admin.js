@@ -2577,4 +2577,80 @@ router.delete('/rag-missed-queries', superAdminOnly, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- Candidats (pôle Recrutement M5-M7, voir config/pricingModels.js) —
+// scoring MANUEL sur une grille de critères aujourd'hui (voir TODO_ECOSYSTEM.md
+// pour l'automatisation future, pas construite ici). M6 exige un score > 80/100
+// avant d'être facturé comme "profil vérifié" — le champ score est donc central.
+router.get('/candidates', ah(async (req, res) => {
+  const modelKey = ['M5', 'M6', 'M7'].includes(req.query.modelKey) ? req.query.modelKey : null;
+  const status = ['new', 'screening', 'qualified', 'rejected', 'placed'].includes(req.query.status) ? req.query.status : null;
+  const conditions = [], params = [];
+  if (modelKey) { params.push(modelKey); conditions.push(`c.model_key = $${params.length}`); }
+  if (status) { params.push(status); conditions.push(`c.status = $${params.length}`); }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const rows = (await db.query(
+    `SELECT c.id, c.model_key AS "modelKey", c.client_id AS "clientId", cl.name AS "clientName", c.name, c.email, c.phone,
+            c.position_title AS "positionTitle", c.score, c.criteria, c.status, c.notes, c.created_at AS "createdAt"
+     FROM candidates c LEFT JOIN clients cl ON cl.id = c.client_id
+     ${where} ORDER BY c.created_at DESC`,
+    params
+  )).rows;
+  res.json(rows);
+}));
+
+router.post('/candidates', superAdminOnly, ah(async (req, res) => {
+  const modelKey = ['M5', 'M6', 'M7'].includes(req.body.modelKey) ? req.body.modelKey : null;
+  const name = str(req.body.name, 150);
+  const email = str(req.body.email, 254);
+  if (!modelKey || !name || !email) return res.status(400).json({ error: 'missing_fields' });
+  const clientId = idOf(req.body.clientId);
+
+  const { rows } = await db.query(
+    `INSERT INTO candidates (model_key, client_id, name, email, phone, position_title)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [modelKey, clientId, name, email, str(req.body.phone, 50), str(req.body.positionTitle, 150)]
+  );
+  audit(req, 'candidate_created', { candidateId: rows[0].id, modelKey });
+  res.status(201).json({ ok: true, id: rows[0].id });
+}));
+
+router.patch('/candidates/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const existing = (await db.query('SELECT id FROM candidates WHERE id = $1', [id])).rows[0];
+  if (!existing) return res.status(404).json({ error: 'not_found' });
+
+  const fields = {};
+  if (req.body.score !== undefined) {
+    const score = Number(req.body.score);
+    if (!Number.isInteger(score) || score < 0 || score > 100) return res.status(400).json({ error: 'invalid_score' });
+    fields.score = score;
+  }
+  if (req.body.status !== undefined) {
+    if (!['new', 'screening', 'qualified', 'rejected', 'placed'].includes(req.body.status)) return res.status(400).json({ error: 'invalid_status' });
+    fields.status = req.body.status;
+  }
+  if (req.body.criteria !== undefined) fields.criteria = JSON.stringify(req.body.criteria);
+  if (req.body.notes !== undefined) fields.notes = str(req.body.notes, 4000);
+  if (req.body.positionTitle !== undefined) fields.position_title = str(req.body.positionTitle, 150);
+  if (!Object.keys(fields).length) return res.status(400).json({ error: 'nothing_to_update' });
+
+  const cols = Object.keys(fields);
+  const sets = cols.map((c, i) => `${c} = $${i + 1}`);
+  const values = cols.map(c => fields[c]);
+  values.push(id);
+  await db.query(`UPDATE candidates SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
+  audit(req, 'candidate_updated', { candidateId: id, fields: cols });
+  res.json({ ok: true });
+}));
+
+router.delete('/candidates/:id', superAdminOnly, ah(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_id' });
+  const { rowCount } = await db.query('DELETE FROM candidates WHERE id = $1', [id]);
+  if (!rowCount) return res.status(404).json({ error: 'not_found' });
+  audit(req, 'candidate_deleted', { candidateId: id });
+  res.json({ ok: true });
+}));
+
 module.exports = router;

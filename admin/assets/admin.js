@@ -146,6 +146,7 @@ function loadView(view) {
   else if (view === "appointments") renderAppointments();
   else if (view === "rag") renderRag();
   else if (view === "case-studies") renderCaseStudies();
+  else if (view === "candidates") renderCandidates();
   else if (view === "blog") renderBlog();
   else if (view === "lead-magnets") renderLeadMagnets();
   else if (view === "whatsapp") renderWhatsapp();
@@ -342,6 +343,114 @@ async function loadCaseStudyRows() {
         <button class="dl-btn" style="margin-left:6px;" data-cs-publish="${cs.published}" data-cs-id="${cs.id}">${cs.published ? "Dépublier" : "Publier"}</button>
         <button class="dl-btn" style="margin-left:6px;" data-cs-delete="${cs.id}">Supprimer</button>
       </td>
+    </tr>
+  `).join("");
+}
+
+// Candidats — pôle Recrutement (M5-M7, voir config/pricingModels.js). Scoring
+// MANUEL sur une grille de critères : M6 exige > 80/100 avant de facturer un
+// "profil vérifié" — pas d'automatisation IA du scoring aujourd'hui (voir
+// TODO_ECOSYSTEM.md).
+const CANDIDATE_STATUS_LABEL = { new: "Nouveau", screening: "En évaluation", qualified: "Qualifié", rejected: "Rejeté", placed: "Placé" };
+
+async function renderCandidates() {
+  const el = document.getElementById("view-candidates");
+  el.innerHTML = `
+    <div class="topbar"><h1>Candidats — Pôle Recrutement</h1></div>
+    <p class="meta" style="margin-bottom:18px;">Suivi manuel des candidats pour M5 (campagne au forfait), M6 (coût par candidat qualifié, score > 80/100 requis) et M7 (recrutement à la commission).</p>
+    <div class="card">
+      <h3 style="margin-bottom:14px;">Ajouter un candidat</h3>
+      <div class="form-grid">
+        <div class="field"><label>Modèle</label><select id="cand-model">
+          <option value="M5">M5 — Campagne au forfait</option>
+          <option value="M6">M6 — Coût par candidat qualifié</option>
+          <option value="M7">M7 — Recrutement à la commission</option>
+        </select></div>
+        <div class="field"><label>Client (optionnel)</label><select id="cand-client"><option value="">— Aucun —</option></select></div>
+        <div class="field"><label>Nom</label><input id="cand-name" placeholder="Nom du candidat"></div>
+        <div class="field"><label>E-mail</label><input id="cand-email" placeholder="email@exemple.com"></div>
+        <div class="field"><label>Téléphone</label><input id="cand-phone"></div>
+        <div class="field"><label>Poste visé</label><input id="cand-position" placeholder="ex: Chauffeur CDL"></div>
+      </div>
+      <button class="btn" id="cand-submit" style="width:auto; padding:11px 22px;">Ajouter</button>
+      <p class="form-msg" id="cand-msg"></p>
+    </div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table><thead><tr><th>Nom</th><th>Modèle</th><th>Poste</th><th>Score</th><th>Statut</th><th></th></tr></thead><tbody id="cand-rows"></tbody></table>
+    </div>
+    <div class="empty" id="cand-empty" style="display:none;">Aucun candidat pour l'instant.</div>
+  `;
+
+  const clients = await aGet("/clients");
+  document.getElementById("cand-client").innerHTML += (clients || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+
+  document.getElementById("cand-submit").addEventListener("click", async () => {
+    const msg = document.getElementById("cand-msg");
+    const payload = {
+      modelKey: document.getElementById("cand-model").value,
+      clientId: document.getElementById("cand-client").value || null,
+      name: document.getElementById("cand-name").value,
+      email: document.getElementById("cand-email").value,
+      phone: document.getElementById("cand-phone").value,
+      positionTitle: document.getElementById("cand-position").value,
+    };
+    const { ok, data } = await aPost("/candidates", payload);
+    msg.style.display = "block";
+    if (ok) {
+      msg.className = "form-msg ok"; msg.textContent = "Candidat ajouté.";
+      ["cand-name", "cand-email", "cand-phone", "cand-position"].forEach(id => document.getElementById(id).value = "");
+      loadCandidateRows();
+    } else {
+      msg.className = "form-msg err"; msg.textContent = data.error === "missing_fields" ? "Modèle, nom et e-mail sont requis." : "Erreur — vérifie les champs.";
+    }
+  });
+
+  await loadCandidateRows();
+
+  document.getElementById("cand-rows").addEventListener("click", async (e) => {
+    const scoreBtn = e.target.closest("[data-cand-score]");
+    const statusSelect = e.target.closest("[data-cand-status]");
+    const deleteBtn = e.target.closest("[data-cand-delete]");
+    if (scoreBtn) {
+      const current = candidateCache.find(c => c.id === Number(scoreBtn.dataset.candScore));
+      const input = prompt("Score (0-100) — grille de critères évaluée manuellement :", current && current.score != null ? current.score : "");
+      if (input === null) return;
+      const score = Number(input);
+      if (!Number.isInteger(score) || score < 0 || score > 100) return alert("Le score doit être un entier entre 0 et 100.");
+      await aPatch(`/candidates/${scoreBtn.dataset.candScore}`, { score });
+      loadCandidateRows();
+    } else if (deleteBtn) {
+      if (!confirm("Supprimer définitivement ce candidat ?")) return;
+      await aDelete(`/candidates/${deleteBtn.dataset.candDelete}`);
+      loadCandidateRows();
+    }
+  });
+  document.getElementById("cand-rows").addEventListener("change", async (e) => {
+    const statusSelect = e.target.closest("[data-cand-status]");
+    if (statusSelect) await aPatch(`/candidates/${statusSelect.dataset.candStatus}`, { status: statusSelect.value });
+  });
+}
+
+let candidateCache = [];
+async function loadCandidateRows() {
+  candidateCache = (await aGet("/candidates")) || [];
+  const emptyEl = document.getElementById("cand-empty");
+  if (candidateCache.length === 0) { emptyEl.style.display = "block"; document.getElementById("cand-rows").innerHTML = ""; return; }
+  emptyEl.style.display = "none";
+
+  document.getElementById("cand-rows").innerHTML = candidateCache.map(c => `
+    <tr>
+      <td>${esc(c.name)}${c.clientName ? `<br><span class="meta">${esc(c.clientName)}</span>` : ""}</td>
+      <td>${esc(c.modelKey)}</td>
+      <td>${esc(c.positionTitle || "—")}</td>
+      <td>
+        <span class="badge ${c.score != null && c.score > 80 ? "ok" : ""}">${c.score != null ? c.score + "/100" : "Non noté"}</span>
+        <button class="dl-btn" style="margin-left:6px;" data-cand-score="${c.id}">Noter</button>
+      </td>
+      <td><select data-cand-status="${c.id}">
+        ${Object.entries(CANDIDATE_STATUS_LABEL).map(([k, label]) => `<option value="${k}" ${k === c.status ? "selected" : ""}>${label}</option>`).join("")}
+      </select></td>
+      <td><button class="dl-btn" data-cand-delete="${c.id}">Supprimer</button></td>
     </tr>
   `).join("");
 }
