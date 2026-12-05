@@ -2617,7 +2617,7 @@ router.post('/candidates', superAdminOnly, ah(async (req, res) => {
 router.patch('/candidates/:id', superAdminOnly, ah(async (req, res) => {
   const id = idOf(req.params.id);
   if (!id) return res.status(400).json({ error: 'invalid_id' });
-  const existing = (await db.query('SELECT id FROM candidates WHERE id = $1', [id])).rows[0];
+  const existing = (await db.query('SELECT id, model_key, score, criteria FROM candidates WHERE id = $1', [id])).rows[0];
   if (!existing) return res.status(404).json({ error: 'not_found' });
 
   const fields = {};
@@ -2634,6 +2634,24 @@ router.patch('/candidates/:id', superAdminOnly, ah(async (req, res) => {
   if (req.body.notes !== undefined) fields.notes = str(req.body.notes, 4000);
   if (req.body.positionTitle !== undefined) fields.position_title = str(req.body.positionTitle, 150);
   if (!Object.keys(fields).length) return res.status(400).json({ error: 'nothing_to_update' });
+
+  // M6 (coût par candidat qualifié) : un profil n'est facturable comme "qualifié"
+  // QUE si les deux conditions sont réunies — toutes les questions éliminatoires
+  // passées ET score > 80/100 (décision explicite, voir MODELE_TARIFAIRE_15_MODELES.md
+  // — les deux critères étaient décrits séparément dans deux sources différentes,
+  // jamais réunis avant). Vérifié ici, pas seulement côté front : c'est ce qui
+  // déclenche la facturation réelle, donc une vraie garde serveur, pas un détail UX.
+  if (fields.status === 'qualified' && existing.model_key === 'M6') {
+    const score = fields.score !== undefined ? fields.score : existing.score;
+    const criteria = fields.criteria !== undefined ? JSON.parse(fields.criteria) : (existing.criteria || []);
+    const allCriteriaPassed = Array.isArray(criteria) && criteria.length > 0 && criteria.every(c => c && c.passed === true);
+    if (!(score > 80) || !allCriteriaPassed) {
+      return res.status(400).json({
+        error: 'm6_not_qualifiable',
+        message: "M6 exige un score > 80/100 ET toutes les questions éliminatoires validées avant de marquer un profil qualifié.",
+      });
+    }
+  }
 
   const cols = Object.keys(fields);
   const sets = cols.map((c, i) => `${c} = $${i + 1}`);

@@ -42,9 +42,12 @@ const MODELS = {
     setupRangeUsd: [300, 800],
     perLeadRangeUsd: [10, 15],
     commissionPercentRange: [2, 10],
-    // Correction appliquée : la commission % sur vente n'est PAS proposée pour
-    // l'immobilier (chevauche le métier réglementé d'agent immobilier) — voir
-    // MODELE_TARIFAIRE_15_MODELES.md, M3.
+    // Position prudente EN ATTENTE DE VALIDATION JURIDIQUE (pas une décision
+    // business finale) : la commission % sur vente chevauche le métier réglementé
+    // d'agent immobilier dans la plupart des juridictions — tant qu'un juriste n'a
+    // pas confirmé le cadre légal haïtien, l'immobilier reste limité au lead-fee
+    // seul. Voir MODELE_TARIFAIRE_15_MODELES.md, M3 — configurable ici si la
+    // réponse juridique change cette position.
     commissionAllowedFor: ['concessionnaires auto', 'services haut de gamme'],
     realEstateLeadFeeOnly: true,
     paymentTerms: 'Setup payé d\'avance, puis facturation au lead qualifié (tous secteurs) ou en commission plafonnée par deal (hors immobilier)',

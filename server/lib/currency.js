@@ -9,8 +9,11 @@
 
 function getRates() {
   return {
-    htgPerUsd: Number(process.env.HTG_PER_USD) || 130,
-    eurPerUsd: Number(process.env.EUR_PER_USD) || 0.92,
+    // Révision trimestrielle du 2026-12 : 1 USD = 132,01 HTG, 1 EUR = 143,27 HTG
+    // (taux EUR/HTG donné directement par l'agence plutôt que dérivé — on en
+    // retrouve l'équivalent EUR/USD : 132,01/143,27 ≈ 0,9214).
+    htgPerUsd: Number(process.env.HTG_PER_USD) || 132.01,
+    eurPerUsd: Number(process.env.EUR_PER_USD) || 0.9214,
     // Date à laquelle CES valeurs ont été vérifiées pour la dernière fois — purement
     // informatif pour l'admin, pas utilisé dans un calcul. Mets à jour cette variable
     // (ou les taux ci-dessus) à chaque révision trimestrielle.

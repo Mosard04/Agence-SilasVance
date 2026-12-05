@@ -2,6 +2,14 @@
 
 Version corrigée du prompt directeur fourni, avec 9 incohérences réparées. Chaque correction est annotée pour que tu voies exactement ce qui a changé et pourquoi. Rien d'autre n'a été modifié — les prix, les secteurs cibles et la structure générale restent tels que tu les as définis.
 
+## Addendum — décisions prises lors de la révision du prompt "Marketing & Recrutement"
+Un second prompt, spécialisé sur M1-M7, a révélé 4 points à trancher. Décisions actées :
+1. **Marge nette cible : reste 50-75%** (pas 50-65% proposé dans le second prompt — cette fourchette entrait en contradiction avec la règle du prix plancher déjà en place).
+2. **M2 garde sa distinction Haïti/International** (300$ Haïti / 500$ International), pas un prix unique de 500$ partout.
+3. **M3 (immobilier)** : la commission % sur vente reste exclue pour l'immobilier, explicitement en attente de validation juridique — pas une décision business définitive. Voir `config/pricingModels.js`, commentaire du modèle M3.
+4. **M6** : un profil n'est facturable comme "qualifié" que si les DEUX conditions sont réunies — score > 80/100 ET toutes les questions éliminatoires validées. Appliqué comme garde serveur dans `routes/admin.js` (`PATCH /candidates/:id`), pas seulement une règle UX.
+5. **Taux de change mis à jour** (révision trimestrielle) : 1 USD = 132,01 HTG, 1 EUR = 143,27 HTG (≈0,9214 EUR/USD) — reflété dans `lib/currency.js`.
+
 ---
 
 ## 1. Structure globale (inchangée)
