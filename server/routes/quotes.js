@@ -29,9 +29,9 @@ const QuoteSchema = z.object({
   company: z.string().max(1000).optional().default(''),
   phone: z.string().max(1000).optional().default(''),
   message: z.string().max(10000).optional().default(''),
-  department: z.string().max(50).optional().default(''),
+  modelKey: z.string().max(10).optional().default(''),
+  zone: z.string().max(20).optional().default(''),
   tierKey: z.string().max(100).optional().default(''),
-  addonKeys: z.array(z.string().max(100)).max(20).optional().default([]),
   website: z.string().max(1000).optional().default(''), // piège à robots
 });
 
@@ -45,12 +45,12 @@ router.post('/', formLimiter, ah(async (req, res) => {
   if (b.website.trim()) return res.status(201).json({ ok: true }); // faux succès pour le robot
 
   const name = line(b.name, 100), email = line(b.email, 254).toLowerCase();
-  if (!name || !email || !b.department) return res.status(400).json({ error: 'missing_fields' });
+  if (!name || !email || !b.modelKey || !b.zone) return res.status(400).json({ error: 'missing_fields' });
   if (!/^[^\s@]{1,64}@[^\s@.]{1,190}(\.[^\s@.]{1,63}){1,5}$/.test(email)) return res.status(400).json({ error: 'invalid_email' });
 
-  // Recalculé entièrement côté serveur — ce que le client a choisi (clés),
-  // jamais ce qu'il prétend que ça coûte.
-  const estimate = quoteConfigurator.computeEstimate(b.department, b.tierKey, b.addonKeys);
+  // Recalculé entièrement côté serveur à partir des clés seules (modèle, zone,
+  // palier) — jamais confiance à un montant envoyé par le navigateur.
+  const estimate = quoteConfigurator.computeEstimate(b.modelKey, b.zone, b.tierKey || null);
   if (!estimate) return res.status(400).json({ error: 'invalid_configuration' });
 
   const recent = (await db.query("SELECT count(*) FROM quote_requests WHERE created_at > now() - interval '1 hour'")).rows[0].count;
@@ -60,15 +60,16 @@ router.post('/', formLimiter, ah(async (req, res) => {
   }
 
   const ipHash = crypto.createHmac('sha256', process.env.JWT_SECRET || 'zile').update(String(req.ip)).digest('hex').slice(0, 16);
+  const [minUsd, maxUsd] = estimate.usdRange || [null, null];
 
   await db.query(
-    `INSERT INTO quote_requests (name, email, company, phone, message, department, tier_key, addon_keys, estimated_min_usd, estimated_max_usd, billing_period, ip_hash)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-    [name, email, line(b.company, 200), line(b.phone, 50), text(b.message, 2000), b.department, b.tierKey,
-      JSON.stringify(estimate.addonKeys), estimate.minUsd, estimate.maxUsd, estimate.billingPeriod, ipHash]
+    `INSERT INTO quote_requests (name, email, company, phone, message, model_key, zone, tier_key, estimated_min_usd, estimated_max_usd, billing_period, estimate_detail, ip_hash)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [name, email, line(b.company, 200), line(b.phone, 50), text(b.message, 2000), b.modelKey, b.zone, b.tierKey || null,
+      minUsd, maxUsd, estimate.billingPeriod, JSON.stringify(estimate), ipHash]
   );
 
-  res.status(201).json({ ok: true, estimate: { minUsd: estimate.minUsd, maxUsd: estimate.maxUsd, billingPeriod: estimate.billingPeriod } });
+  res.status(201).json({ ok: true, estimate });
 }));
 
 module.exports = router;
