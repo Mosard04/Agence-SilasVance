@@ -1,127 +1,171 @@
-// Configurateur de devis — récupère la grille de prix en direct depuis
-// l'API (jamais dupliquée en dur ici, voir server/lib/quoteConfigurator.js),
-// calcule une estimation en direct pour le confort visuel, mais la valeur
-// réellement enregistrée est toujours recalculée côté serveur à l'envoi.
+// Configurateur de devis — 15 modèles exclusifs, 3 onglets, sélecteur de zone
+// Haïti/Amérique du Nord & Diaspora/Europe. La grille de prix vient toujours en
+// direct de l'API (server/config/pricingModels.js, jamais dupliquée en dur ici)
+// et l'estimation finale est toujours recalculée côté serveur à l'envoi — ce
+// script ne fait qu'un aperçu client pour le confort visuel.
 document.addEventListener("DOMContentLoaded", async () => {
-  const deptEl = document.getElementById("q-departments");
-  if (!deptEl) return;
+  const ongletTabsEl = document.getElementById("q-onglet-tabs");
+  if (!ongletTabsEl) return;
 
-  const lang = () => localStorage.getItem("site-lang") || "fr";
+  const ZONE_LABELS = { haiti: "🇭🇹 Haïti (HTG)", na_diaspora: "🌎 Amérique du Nord & Diaspora (USD)", europe: "🇪🇺 Europe (EUR)" };
+  const ZONE_CURRENCY = { haiti: "htg", na_diaspora: "usd", europe: "eur" };
+  const ZONE_BASE = { haiti: "priceHaitiUsd", na_diaspora: "priceIntlUsd", europe: "priceIntlUsd" };
+  const CUR_FORMAT = { usd: n => `$${n.toLocaleString("en-US")}`, eur: n => `${n.toLocaleString("en-US")} €`, htg: n => `${n.toLocaleString("en-US")} HTG` };
 
   let CONFIG = null;
   try {
     const res = await fetch("/api/quotes/config");
     CONFIG = await res.json();
   } catch {
-    deptEl.innerHTML = `<p style="color:var(--text-muted);">Impossible de charger le configurateur — réessaie dans un instant.</p>`;
+    document.getElementById("q-models").innerHTML = `<p style="color:var(--text-muted);">Impossible de charger le configurateur — réessaie dans un instant.</p>`;
     return;
   }
 
-  const state = { department: null, tier: null, addons: new Set() };
+  const state = {
+    zone: localStorage.getItem("zile-zone") || "haiti",
+    onglet: "1",
+    modelKey: null,
+    tierKey: null,
+  };
 
-  function renderDepartments() {
-    deptEl.innerHTML = Object.entries(CONFIG).map(([key, dept]) => `
-      <button type="button" class="dept-card${state.department === key ? " active" : ""}" data-dept="${key}">
-        <div class="name">${dept.label[lang()] || dept.label.fr}</div>
+  function convert(amountUsd, cur) {
+    if (amountUsd == null) return null;
+    if (cur === "htg") return Math.round(amountUsd * CONFIG.rates.htgPerUsd);
+    if (cur === "eur") return Math.round(amountUsd * CONFIG.rates.eurPerUsd);
+    return amountUsd;
+  }
+  function zonedAmount(entry, zone) {
+    const usd = entry[ZONE_BASE[zone]];
+    return convert(usd, ZONE_CURRENCY[zone]);
+  }
+  function fmt(n, cur) { return n == null ? "—" : CUR_FORMAT[cur](n); }
+  function fmtRange(range, cur) { return !range ? "—" : `${fmt(range[0], cur)} – ${fmt(range[1], cur)}${range.openEnded ? "+" : ""}`; }
+
+  // Aperçu client (texte court par type de modèle) — l'estimation détaillée et
+  // définitive est toujours celle renvoyée par POST /api/quotes.
+  function previewPrice(model, zone) {
+    const cur = ZONE_CURRENCY[zone];
+    switch (model.pricingType) {
+      case "tiered": {
+        const amounts = model.tiers.filter(t => !t.rangeUsd).map(t => zonedAmount(t, zone));
+        return amounts.length ? `À partir de ${fmt(Math.min(...amounts), cur)}/mois` : "Sur devis";
+      }
+      case "fixed": return fmt(zonedAmount(model, zone), cur);
+      case "fixedPlusPercent": return `${fmt(zonedAmount(model.fixed, zone), cur)} + ${model.percentRange[0]}-${model.percentRange[1]}%`;
+      case "performance": return model.setupUsd != null ? `Setup ${fmt(convert(model.setupUsd, cur), cur)}` : `Setup ${fmtRange(bounds(model.setupRangeUsd.map(v => convert(v, cur))), cur)}`;
+      case "oneShotOrInstitutional": return `Ex. ${fmt(convert(model.base.exampleUsd, cur), cur)} (${model.base.split})`;
+      case "commissionOnSalary": return `${model.commissionPercentRange[0]}-${model.commissionPercentRange[1]}% du salaire annuel`;
+      case "setupPlusMaintenance": {
+        const setup = model.setup.priceUsd != null ? convert(model.setup.priceUsd, cur) : zonedAmount(model.setup, zone);
+        return `Setup ${fmt(setup, cur)}`;
+      }
+      case "setupPlusCommission": return `Setup ${fmt(convert(model.setupUsd, cur), cur)} + commission`;
+      case "range": case "rangePlusSla": return fmtRange(bounds(model.rangeUsd.map(v => convert(v, cur)), model.openEnded), cur);
+      default: return "Sur devis";
+    }
+  }
+  function bounds(arr, openEnded) { return arr ? Object.assign([...arr], { openEnded: !!openEnded }) : null; }
+
+  function renderZones() {
+    document.getElementById("q-zones").innerHTML = Object.entries(ZONE_LABELS).map(([key, label]) => `
+      <button type="button" class="zone-btn${state.zone === key ? " active" : ""}" data-zone="${key}">${label}</button>
+    `).join("");
+    document.querySelectorAll("[data-zone]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.zone = btn.dataset.zone;
+        localStorage.setItem("zile-zone", state.zone);
+        renderZones(); renderModels(); renderTiers(); renderEstimate();
+      });
+    });
+  }
+
+  function renderTabs() {
+    ongletTabsEl.innerHTML = Object.entries(CONFIG.onglets).map(([key, o]) => `
+      <button type="button" class="onglet-tab${state.onglet === key ? " active" : ""}" data-onglet="${key}">${o.label}</button>
+    `).join("");
+    document.querySelectorAll("[data-onglet]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.onglet = btn.dataset.onglet;
+        state.modelKey = null; state.tierKey = null;
+        renderTabs(); renderModels(); renderTiers(); renderEstimate();
+        document.getElementById("q-form-wrap").style.display = "none";
+      });
+    });
+  }
+
+  function renderModels() {
+    const models = Object.values(CONFIG.models).filter(m => String(m.onglet) === state.onglet);
+    document.getElementById("q-models").innerHTML = models.map(m => `
+      <button type="button" class="model-card${state.modelKey === m.key ? " active" : ""}" data-model="${m.key}">
+        <div class="mkey">${m.key} — ${m.pole}</div>
+        <div class="name">${m.name}</div>
+        <div class="sectors">${m.sectors}</div>
+        <div class="price">${previewPrice(m, state.zone)}</div>
       </button>
     `).join("");
-    deptEl.querySelectorAll("[data-dept]").forEach(btn => {
+    document.querySelectorAll("[data-model]").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.department = btn.dataset.dept;
-        state.tier = null;
-        state.addons.clear();
-        renderDepartments();
-        renderTiers();
-        renderAddons();
-        renderEstimate();
-        document.getElementById("q-tiers-wrap").style.display = "block";
+        state.modelKey = btn.dataset.model;
+        state.tierKey = null;
+        renderModels(); renderTiers(); renderEstimate();
+        document.getElementById("q-form-wrap").style.display = CONFIG.models[state.modelKey].pricingType === "tiered" ? "none" : "block";
       });
     });
   }
 
   function renderTiers() {
-    const wrap = document.getElementById("q-tiers");
-    const wrapOuter = document.getElementById("q-tiers-wrap");
-    if (!state.department) { wrapOuter.style.display = "none"; return; }
-    const dept = CONFIG[state.department];
-    wrap.innerHTML = Object.entries(dept.tiers).map(([key, tier]) => {
-      const priceLabel = tier.priceUsd != null ? `$${tier.priceUsd}` : `$${tier.priceMinUsd}–$${tier.priceMaxUsd}`;
-      return `
-        <button type="button" class="dept-card${state.tier === key ? " active" : ""}" data-tier="${key}">
-          <div class="name">${tier.label[lang()] || tier.label.fr}</div>
-          <div style="color:var(--text-muted); font-size:13px; margin-top:4px;">${priceLabel}</div>
-        </button>
-      `;
+    const wrap = document.getElementById("q-tiers-wrap");
+    const model = state.modelKey ? CONFIG.models[state.modelKey] : null;
+    if (!model || model.pricingType !== "tiered") { wrap.style.display = "none"; return; }
+    wrap.style.display = "block";
+    const cur = ZONE_CURRENCY[state.zone];
+    document.getElementById("q-tiers").innerHTML = model.tiers.map(t => {
+      const priceLabel = t.rangeUsd ? fmtRange(bounds(t.rangeUsd.map(v => convert(v, cur)), t.openEnded), cur) : fmt(zonedAmount(t, state.zone), cur);
+      return `<button type="button" class="model-card${state.tierKey === t.key ? " active" : ""}" data-tier="${t.key}">
+        <div class="name">${t.label}</div><div class="price">${priceLabel}</div>
+      </button>`;
     }).join("");
-    wrap.querySelectorAll("[data-tier]").forEach(btn => {
+    document.querySelectorAll("[data-tier]").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.tier = btn.dataset.tier;
-        renderTiers();
-        renderEstimate();
-        document.getElementById("q-addons-wrap").style.display = "block";
+        state.tierKey = btn.dataset.tier;
+        renderTiers(); renderEstimate();
         document.getElementById("q-form-wrap").style.display = "block";
       });
     });
   }
 
-  function renderAddons() {
-    const wrap = document.getElementById("q-addons");
-    if (!state.department) return;
-    const dept = CONFIG[state.department];
-    wrap.innerHTML = Object.entries(dept.addons).map(([key, addon]) => `
-      <label class="addon-row">
-        <span><input type="checkbox" data-addon="${key}"> ${addon.label[lang()] || addon.label.fr}</span>
-        <span style="color:var(--text-muted); font-size:13px;">+$${addon.priceUsd}</span>
-      </label>
-    `).join("");
-    wrap.querySelectorAll("[data-addon]").forEach(cb => {
-      cb.addEventListener("change", () => {
-        if (cb.checked) state.addons.add(cb.dataset.addon); else state.addons.delete(cb.dataset.addon);
-        renderEstimate();
-      });
-    });
-  }
-
-  function renderEstimate() {
+  async function renderEstimate() {
     const rangeEl = document.getElementById("q-estimate-range");
     const periodEl = document.getElementById("q-estimate-period");
     const placeholderEl = document.getElementById("q-estimate-placeholder");
-    if (!state.department || !state.tier) {
+    const model = state.modelKey ? CONFIG.models[state.modelKey] : null;
+    if (!model || (model.pricingType === "tiered" && !state.tierKey)) {
       rangeEl.textContent = "—"; periodEl.textContent = ""; placeholderEl.style.display = "block";
       return;
     }
     placeholderEl.style.display = "none";
-    const dept = CONFIG[state.department];
-    const tier = dept.tiers[state.tier];
-    const baseMin = tier.priceMinUsd != null ? tier.priceMinUsd : tier.priceUsd;
-    const baseMax = tier.priceMaxUsd != null ? tier.priceMaxUsd : tier.priceUsd;
-    const addonsSum = [...state.addons].reduce((s, k) => s + (dept.addons[k] ? dept.addons[k].priceUsd : 0), 0);
-    const min = baseMin + addonsSum, max = baseMax + addonsSum;
-    rangeEl.textContent = min === max ? `$${min}` : `$${min}–$${max}`;
-    const t = (key) => (typeof I18N !== 'undefined' && I18N[lang()] && I18N[lang()][key]) || key;
-    periodEl.textContent = dept.billingPeriod === "monthly" ? t("quote.estimate.monthly") : t("quote.estimate.once");
+    rangeEl.textContent = previewPrice(model, state.zone);
+    periodEl.textContent = model.billingPeriod === "monthly" ? "/ mois" : model.billingPeriod === "mixed" ? "setup + récurrent" : "ponctuel";
   }
 
-  renderDepartments();
+  renderZones();
+  renderTabs();
+  renderModels();
+  renderTiers();
+  renderEstimate();
 
-  // Les boutons de langue ne touchent que les [data-i18n] (voir i18n.js) — les
-  // libellés dynamiques (départements/forfaits/options) doivent être regénérés
-  // à la main quand la langue change.
-  document.querySelectorAll(".lang-switch button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      renderDepartments();
-      renderTiers();
-      renderAddons();
-      renderEstimate();
-    });
-  });
-
-  // Pré-sélection depuis un lien externe (?dept=marketing|automation|dev)
+  // Compatibilité avec les anciens liens pricing.html?dept=dev
   const params = new URLSearchParams(location.search);
-  const presetDept = params.get("dept");
-  if (presetDept && CONFIG[presetDept]) {
-    document.querySelector(`[data-dept="${presetDept}"]`)?.click();
+  const dept = params.get("dept");
+  const DEPT_TO_ONGLET = { marketing: "1", automation: "2", dev: "3" };
+  if (dept && DEPT_TO_ONGLET[dept]) {
+    state.onglet = DEPT_TO_ONGLET[dept];
+    renderTabs(); renderModels();
   }
+
+  document.querySelectorAll(".lang-switch button").forEach(btn => {
+    btn.addEventListener("click", () => { renderModels(); renderTiers(); });
+  });
 
   const form = document.getElementById("q-form");
   form.addEventListener("submit", async (e) => {
@@ -138,9 +182,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       company: document.getElementById("q-company").value,
       phone: document.getElementById("q-phone").value,
       message: document.getElementById("q-message").value,
-      department: state.department,
-      tierKey: state.tier,
-      addonKeys: [...state.addons],
+      modelKey: state.modelKey,
+      zone: state.zone,
+      tierKey: state.tierKey || "",
     };
 
     try {
@@ -149,10 +193,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const t = (key) => (typeof I18N !== 'undefined' && I18N[lang()] && I18N[lang()][key]) || key;
-        error.textContent = data.error === "invalid_email" ? t("quote.form.err.email")
-          : data.error === "missing_fields" ? t("quote.form.err.fields")
-          : t("quote.form.err.generic");
+        error.textContent = data.error === "invalid_email" ? "Adresse e-mail invalide."
+          : data.error === "missing_fields" ? "Merci de remplir tous les champs requis."
+          : "Une erreur est survenue — réessaie.";
         error.style.display = "block";
         return;
       }
@@ -160,8 +203,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       success.style.display = "block";
       if (typeof window.abConvert === "function") window.abConvert();
     } catch {
-      const t = (key) => (typeof I18N !== 'undefined' && I18N[lang()] && I18N[lang()][key]) || key;
-      error.textContent = t("quote.form.err.generic");
+      error.textContent = "Une erreur est survenue — réessaie.";
       error.style.display = "block";
     } finally {
       btn.disabled = false;
