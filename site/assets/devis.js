@@ -179,6 +179,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("q-form-wrap").style.display = CONFIG.models[presetModel].pricingType === "tiered" ? "none" : "block";
   }
 
+  // Pré-remplit le message avec le contexte du diagnostic (secteur, estimation ROI...)
+  // — le prospect peut toujours le modifier, jamais un champ caché invisible.
+  const presetNote = params.get("note");
+  if (presetNote) {
+    const messageEl = document.getElementById("q-message");
+    if (messageEl) messageEl.value = decodeURIComponent(presetNote);
+  }
+
   document.querySelectorAll(".lang-switch button").forEach(btn => {
     btn.addEventListener("click", () => { renderModels(); renderTiers(); });
   });

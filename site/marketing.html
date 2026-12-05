@@ -11,6 +11,9 @@
 <link rel="stylesheet" href="assets/style.css">
 <style>
   :root{ --rh:#b48cff; --rh-soft:rgba(180,140,255,0.12); }
+  /* Classes partagées (diagnostic, livrables, méthodologie, simulateurs, ONG,
+     FAQ) déplacées dans assets/style.css — réutilisées telles quelles sur
+     automation.html. Ne reste ici que ce qui est spécifique à cette page. */
   .pole-toggle{ display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:24px; }
   .pole-btn{ padding:14px 24px; border-radius:var(--radius); border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:15px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:10px; }
   .pole-btn.active.ventes{ border-color:var(--mkt); color:var(--mkt); background:var(--mkt-soft); }
@@ -18,37 +21,11 @@
   [data-pole-only]{ display:none; }
   body.pole-ventes [data-pole-only="ventes"]{ display:block; }
   body.pole-recrutement [data-pole-only="recrutement"]{ display:block; }
-  .diag-steps{ display:flex; gap:8px; justify-content:center; margin-bottom:22px; flex-wrap:wrap; }
-  .diag-step-dot{ width:28px; height:28px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--text-muted); }
-  .diag-step-dot.done{ background:var(--gold); color:#241a05; border-color:var(--gold); }
-  .diag-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:28px; max-width:560px; margin:0 auto; }
-  .diag-option{ display:block; width:100%; text-align:left; padding:13px 16px; margin-top:10px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); cursor:pointer; font-size:14.5px; }
-  .diag-option:hover{ border-color:var(--gold); }
-  .diag-result{ text-align:center; }
-  .diag-result .model-name{ font-family:var(--display); font-size:22px; font-weight:700; margin-top:8px; }
-  .diag-result .price{ font-size:28px; font-weight:700; color:var(--gold); margin-top:10px; }
-  .grid-deliverables{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-top:20px; }
-  .deliverable-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
-  .deliverable-card .icon{ font-size:22px; }
-  .method-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-top:20px; counter-reset:step; }
-  .method-step{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px; position:relative; }
-  .method-step::before{ counter-increment:step; content:counter(step); position:absolute; top:-12px; left:16px; background:var(--gold); color:#241a05; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
-  .budget-sim{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:26px; margin-top:24px; }
-  .budget-sim input[type=range]{ width:100%; margin-top:16px; accent-color:var(--gold); }
-  .budget-split{ display:flex; gap:14px; margin-top:18px; flex-wrap:wrap; }
-  .budget-split .chunk{ flex:1; min-width:180px; padding:16px; border-radius:8px; }
-  .budget-split .chunk.fees{ background:var(--gold); color:#241a05; }
-  .budget-split .chunk.platform{ background:var(--surface-2); border:1px solid var(--line); }
-  .budget-split .chunk .amt{ font-size:22px; font-weight:700; margin-top:4px; }
-  .ong-banner{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:18px 20px; margin-top:28px; font-size:13.5px; color:var(--text-muted); }
   .rh-demo{ background:var(--surface); border:1px solid var(--rh); border-radius:var(--radius); padding:26px; margin-top:24px; }
   .rh-demo-badge{ display:inline-block; background:var(--rh-soft); color:var(--rh); font-size:11.5px; padding:4px 10px; border-radius:999px; font-family:var(--mono); }
   .knockout-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .shortlist-card{ background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:16px; margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
   .shortlist-card .score{ font-family:var(--mono); color:var(--ok,#3ddc97); font-weight:700; }
-  .faq-item{ border-bottom:1px solid var(--line); padding:16px 0; }
-  .faq-item h3{ font-size:15px; }
-  .faq-item p{ color:var(--text-muted); font-size:14px; margin-top:6px; }
 </style>
 </head>
 <body class="pole-ventes">
