@@ -10,6 +10,14 @@ Un second prompt, spécialisé sur M1-M7, a révélé 4 points à trancher. Déc
 4. **M6** : un profil n'est facturable comme "qualifié" que si les DEUX conditions sont réunies — score > 80/100 ET toutes les questions éliminatoires validées. Appliqué comme garde serveur dans `routes/admin.js` (`PATCH /candidates/:id`), pas seulement une règle UX.
 5. **Taux de change mis à jour** (révision trimestrielle) : 1 USD = 132,01 HTG, 1 EUR = 143,27 HTG (≈0,9214 EUR/USD) — reflété dans `lib/currency.js`.
 
+## Addendum — décisions prises lors de la révision du prompt "Développement Code & No-Code"
+Tous les montants de base (M12-M15) correspondaient déjà exactement à ce qui était codé. Une vraie nouveauté : ce prompt introduit une **marge différenciée par type de projet**, jamais vue avant. Décision actée : on l'adopte.
+
+- **No-Code (M12, M13)** : cible 60-75% de marge. Coûts directs plafonnés à 30% du CA (réserve 10% fixe) → marge plancher 60%, jusqu'à 75% si les coûts réels sont plus bas. Le repère "prix = 3x coûts" (≈67% de marge) reste valable tel quel pour ces deux modèles — il tombe confortablement dans la fourchette.
+- **Code sur-mesure (M14, M15)** : cible 50-60% de marge. Coûts directs plafonnés à 40% du CA (réserve 10% fixe) → marge plancher 50%, jusqu'à 60% si les coûts réels sont plus bas. **Le repère "3x coûts" ne s'applique PAS ici** (il donnerait 67%, au-dessus du plafond de 60% visé) — le bon repère pour ces deux modèles est **prix = 2x à 2,5x coûts directs** (50% à 60% de marge).
+
+Aucun prix public affiché au client ne change — cette distinction est uniquement une règle de pricing interne (back-office), pas une donnée codée dans `config/pricingModels.js` ni affichée sur le site.
+
 ---
 
 ## 1. Structure globale (inchangée)
