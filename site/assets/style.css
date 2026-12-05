@@ -255,3 +255,18 @@ footer .wrap{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:1
   .nav-links{ display:none; }
   .grid-3, .grid-2{ grid-template-columns: 1fr; }
 }
+
+/* Sélecteur de zone/devise global (voir assets/zone.js) — réutilisé par
+   index.html et devis.html, mémorisé en localStorage sous "zile-zone". */
+.zone-select{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:18px; }
+.zone-btn{ padding:9px 16px; border-radius:999px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:13.5px; cursor:pointer; }
+.zone-btn.active{ border-color:var(--gold); color:var(--gold); }
+
+/* Diagnostic Central (page d'accueil) — 4 intentions qui ouvrent le Neuro-Closer
+   déjà existant (assistant.html?intent=...), pas un second agent séparé. */
+.diagnostic-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-top:20px; }
+.diagnostic-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:22px; text-align:left; color:var(--text); transition:border-color .15s; }
+.diagnostic-card:hover{ border-color:var(--gold); }
+.diagnostic-card .icon{ font-size:24px; }
+.diagnostic-card h3{ font-size:15.5px; margin-top:8px; font-family:var(--display); }
+.diagnostic-card p{ color:var(--text-muted); font-size:13px; margin-top:4px; }

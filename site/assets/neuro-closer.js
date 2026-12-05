@@ -5,6 +5,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const statusEl = document.getElementById("nc-status");
   if (!messagesEl || !formEl) return;
 
+  // Bug corrigé : ce script n'envoyait jamais le jeton anti-CSRF (voir
+  // site/assets/devis.js pour le même motif déjà appliqué ailleurs) — chaque
+  // POST vers /api/neuro-closer/* échouait donc en 403 pour n'importe quel
+  // visiteur, silencieusement (la bulle du bot restait juste vide).
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
   let sessionId = null;
   let qualifiedPanelShown = false;
 
@@ -75,7 +84,7 @@ document.addEventListener("DOMContentLoaded", () => {
           btn.textContent = "Réservation…";
           try {
             const bookRes = await fetch(`/api/neuro-closer/${sessionId}/book`, {
-              method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+              method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() }, credentials: "include",
               body: JSON.stringify({ slotId: Number(btn.dataset.slot) }),
             });
             const bookData = await bookRes.json();
@@ -96,14 +105,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Diagnostic Central (page d'accueil) : au lieu d'un second agent de
+  // qualification séparé (voir MODELE_TARIFAIRE_15_MODELES.md, section 4,
+  // Option B retenue), les 4 boutons de la page d'accueil redirigent ici avec
+  // ?intent=... — ce script envoie le premier message à la place du visiteur,
+  // dans la même conversation Neuro-Closer que celle utilisée partout ailleurs.
+  const INTENT_MESSAGES = {
+    marketing: "Je veux attirer plus de clients.",
+    recrutement: "Je veux recruter de meilleurs employés.",
+    automatisation: "Je veux automatiser mes messages et mon CRM avec l'IA.",
+    dev: "Je veux créer un site, une boutique en ligne ou une application.",
+  };
+
+  async function sendMessageProgrammatically(text) {
+    bubble(text, "user");
+    const typing = typingIndicator();
+    try {
+      const res = await fetch("/api/neuro-closer/message", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() }, credentials: "include",
+        body: JSON.stringify({ sessionId, message: text }),
+      });
+      const data = await res.json();
+      typing.remove();
+      bubble(data.reply || "Une erreur est survenue, réessaie.", "bot");
+    } catch (e) {
+      typing.remove();
+      bubble("Connexion perdue — réessaie dans un instant.", "bot");
+    }
+  }
+
   async function start() {
     try {
-      const res = await fetch("/api/neuro-closer/start", { method: "POST", credentials: "include" });
+      const res = await fetch("/api/neuro-closer/start", { method: "POST", headers: { "X-CSRF-Token": csrfToken() }, credentials: "include" });
       const data = await res.json();
       sessionId = data.sessionId;
       statusEl.textContent = "● En ligne";
       statusEl.style.color = "var(--ok)";
       bubble(data.reply, "bot");
+
+      const intent = new URLSearchParams(location.search).get("intent");
+      if (intent && INTENT_MESSAGES[intent]) await sendMessageProgrammatically(INTENT_MESSAGES[intent]);
     } catch (e) {
       statusEl.textContent = "● Hors ligne";
       statusEl.style.color = "var(--text-muted)";
@@ -122,7 +163,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const res = await fetch("/api/neuro-closer/message", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
         credentials: "include",
         body: JSON.stringify({ sessionId, message: text }),
       });

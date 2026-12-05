@@ -47,6 +47,7 @@
     <p class="eyebrow" data-i18n="home.eyebrow">Groupe technologique & marketing — Haïti</p>
     <h1 data-i18n="home.h1">Votre entreprise a un problème à 2 faces...</h1>
     <p data-i18n="home.sub">Nous sommes l'agence qui résout les deux.</p>
+    <div class="zone-select" id="global-zone-select"></div>
   </div>
 
   <div class="split">
@@ -68,6 +69,38 @@
     <div class="wrap"><span data-i18n="home.stats">10 départements · 2 langues IA · &lt;2 min</span></div>
   </div>
 </header>
+
+<section class="section" style="padding-top:36px;">
+  <div class="wrap" style="max-width:720px; margin:0 auto; text-align:center;">
+    <p class="eyebrow">Diagnostic Central</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:10px;">Quel est votre objectif prioritaire ?</h2>
+    <p style="color:var(--text-muted); margin-top:8px; font-size:14.5px;">Un clic suffit — notre agent IA prend le relais pour comprendre votre besoin précis.</p>
+  </div>
+  <div class="wrap">
+    <div class="diagnostic-grid">
+      <a class="diagnostic-card" href="assistant.html?intent=marketing">
+        <div class="icon">🚀</div>
+        <h3>Attirer plus de clients</h3>
+        <p>Publicité, contenu, image de marque</p>
+      </a>
+      <a class="diagnostic-card" href="assistant.html?intent=recrutement">
+        <div class="icon">🧑‍💼</div>
+        <h3>Recruter de meilleurs employés</h3>
+        <p>Campagnes, scoring de candidats, recrutement de cadres</p>
+      </a>
+      <a class="diagnostic-card" href="assistant.html?intent=automatisation">
+        <div class="icon">🤖</div>
+        <h3>Automatiser mes messages/CRM avec l'IA</h3>
+        <p>Chatbots, agents IA, flux clients</p>
+      </a>
+      <a class="diagnostic-card" href="assistant.html?intent=dev">
+        <div class="icon">💻</div>
+        <h3>Créer un site, e-commerce ou application</h3>
+        <p>Code, No-Code, outils internes</p>
+      </a>
+    </div>
+  </div>
+</section>
 
 <section class="section" style="text-align:center;">
   <div class="wrap" style="max-width:640px; margin:0 auto 44px;">
@@ -175,6 +208,7 @@
 </footer>
 
 <script src="assets/i18n.js"></script>
+<script src="assets/zone.js"></script>
 <script src="assets/main.js"></script>
 <script src="assets/social-proof.js"></script>
 <script src="assets/counter-band.js"></script>
