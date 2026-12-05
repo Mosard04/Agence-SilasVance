@@ -163,6 +163,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderTabs(); renderModels();
   }
 
+  // Pré-devis depuis site/marketing.html (moteur de diagnostic) : ?model=M3&zone=haiti
+  // pré-sélectionne directement le modèle recommandé, sans deviner un palier à sa place
+  // pour les modèles à paliers (M1) — l'utilisateur choisit toujours lui-même son palier.
+  const presetModel = params.get("model");
+  const presetZone = params.get("zone");
+  if (presetZone && ZONE_CURRENCY[presetZone]) {
+    state.zone = presetZone;
+    localStorage.setItem("zile-zone", presetZone);
+  }
+  if (presetModel && CONFIG.models[presetModel]) {
+    state.onglet = String(CONFIG.models[presetModel].onglet);
+    state.modelKey = presetModel;
+    renderZones(); renderTabs(); renderModels(); renderTiers(); renderEstimate();
+    document.getElementById("q-form-wrap").style.display = CONFIG.models[presetModel].pricingType === "tiered" ? "none" : "block";
+  }
+
   document.querySelectorAll(".lang-switch button").forEach(btn => {
     btn.addEventListener("click", () => { renderModels(); renderTiers(); });
   });

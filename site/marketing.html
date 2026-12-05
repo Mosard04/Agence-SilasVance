@@ -3,20 +3,55 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Marketing Digital — Zile Group</title>
-<meta name="description" content="Publicité Meta & TikTok, contenu vidéo, réseau d'influenceurs locaux dans les 10 départements d'Haïti.">
+<title>Marketing & Recrutement — Zile Group</title>
+<meta name="description" content="Marketing Digital et Marketing de Recrutement — 7 modèles de facturation exclusifs, un diagnostic qui vous recommande le bon.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<meta property="og:title" content="Marketing Digital — Zile Group">
-<meta property="og:description" content="Publicité Meta & TikTok, contenu vidéo, réseau d'influenceurs locaux dans les 10 départements d'Haïti.">
-<meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
-<!-- Analytics respectueux de la vie privée (Plausible ou Umami) — voir /site/README-analytics.txt
-<script defer data-domain="TON-DOMAINE.com" src="https://plausible.io/js/script.js"></script>
--->
+<style>
+  :root{ --rh:#b48cff; --rh-soft:rgba(180,140,255,0.12); }
+  .pole-toggle{ display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:24px; }
+  .pole-btn{ padding:14px 24px; border-radius:var(--radius); border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:15px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:10px; }
+  .pole-btn.active.ventes{ border-color:var(--mkt); color:var(--mkt); background:var(--mkt-soft); }
+  .pole-btn.active.recrutement{ border-color:var(--rh); color:var(--rh); background:var(--rh-soft); }
+  [data-pole-only]{ display:none; }
+  body.pole-ventes [data-pole-only="ventes"]{ display:block; }
+  body.pole-recrutement [data-pole-only="recrutement"]{ display:block; }
+  .diag-steps{ display:flex; gap:8px; justify-content:center; margin-bottom:22px; flex-wrap:wrap; }
+  .diag-step-dot{ width:28px; height:28px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--text-muted); }
+  .diag-step-dot.done{ background:var(--gold); color:#241a05; border-color:var(--gold); }
+  .diag-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:28px; max-width:560px; margin:0 auto; }
+  .diag-option{ display:block; width:100%; text-align:left; padding:13px 16px; margin-top:10px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); cursor:pointer; font-size:14.5px; }
+  .diag-option:hover{ border-color:var(--gold); }
+  .diag-result{ text-align:center; }
+  .diag-result .model-name{ font-family:var(--display); font-size:22px; font-weight:700; margin-top:8px; }
+  .diag-result .price{ font-size:28px; font-weight:700; color:var(--gold); margin-top:10px; }
+  .grid-deliverables{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-top:20px; }
+  .deliverable-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
+  .deliverable-card .icon{ font-size:22px; }
+  .method-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-top:20px; counter-reset:step; }
+  .method-step{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px; position:relative; }
+  .method-step::before{ counter-increment:step; content:counter(step); position:absolute; top:-12px; left:16px; background:var(--gold); color:#241a05; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
+  .budget-sim{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:26px; margin-top:24px; }
+  .budget-sim input[type=range]{ width:100%; margin-top:16px; accent-color:var(--gold); }
+  .budget-split{ display:flex; gap:14px; margin-top:18px; flex-wrap:wrap; }
+  .budget-split .chunk{ flex:1; min-width:180px; padding:16px; border-radius:8px; }
+  .budget-split .chunk.fees{ background:var(--gold); color:#241a05; }
+  .budget-split .chunk.platform{ background:var(--surface-2); border:1px solid var(--line); }
+  .budget-split .chunk .amt{ font-size:22px; font-weight:700; margin-top:4px; }
+  .ong-banner{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:18px 20px; margin-top:28px; font-size:13.5px; color:var(--text-muted); }
+  .rh-demo{ background:var(--surface); border:1px solid var(--rh); border-radius:var(--radius); padding:26px; margin-top:24px; }
+  .rh-demo-badge{ display:inline-block; background:var(--rh-soft); color:var(--rh); font-size:11.5px; padding:4px 10px; border-radius:999px; font-family:var(--mono); }
+  .knockout-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .shortlist-card{ background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:16px; margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  .shortlist-card .score{ font-family:var(--mono); color:var(--ok,#3ddc97); font-weight:700; }
+  .faq-item{ border-bottom:1px solid var(--line); padding:16px 0; }
+  .faq-item h3{ font-size:15px; }
+  .faq-item p{ color:var(--text-muted); font-size:14px; margin-top:6px; }
+</style>
 </head>
-<body class="page-mkt">
+<body class="pole-ventes">
 
 <nav class="nav">
   <div class="nav-inner">
@@ -40,124 +75,181 @@
   </div>
 </nav>
 
-<header style="padding:80px 0 60px; background:linear-gradient(180deg, var(--mkt-soft), transparent);">
-  <div class="wrap" style="max-width:720px; text-align:center;">
-    <p class="eyebrow" style="color:var(--mkt)" data-i18n="mkt.hero.eyebrow">Branche Marketing Digital</p>
-    <h1 style="font-size:clamp(30px,4.4vw,46px); margin-top:12px;" data-i18n="mkt.hero.h1">On ne vous vend pas des likes...</h1>
-    <p style="margin-top:16px; color:var(--text-muted); font-size:17px;" data-i18n="mkt.hero.sub">Publicité payante, contenu court...</p>
-    <a href="contact.html" class="btn-lg mkt" data-i18n="mkt.hero.cta" style="margin-top:26px;">Réserver un audit gratuit</a>
+<header style="padding:70px 0 20px; background:linear-gradient(180deg, var(--mkt-soft), transparent);">
+  <div class="wrap" style="max-width:720px; text-align:center; margin:0 auto;">
+    <p class="eyebrow" style="color:var(--mkt)">Marketing Digital & Marketing de Recrutement</p>
+    <h1 style="font-size:clamp(28px,4.2vw,42px); margin-top:12px;">Deux objectifs, un seul partenaire : plus de clients, ou de meilleurs employés</h1>
+    <p style="margin-top:14px; color:var(--text-muted); font-size:16px;">7 modèles de facturation exclusifs — pas de formule inventée, pas de surprise.</p>
+
+    <div class="pole-toggle">
+      <button type="button" class="pole-btn ventes active" id="btn-pole-ventes">🚀 Attirer des clients</button>
+      <button type="button" class="pole-btn recrutement" id="btn-pole-recrutement">🧑‍💼 Recruter des talents</button>
+    </div>
+    <div class="zone-select" id="global-zone-select"></div>
   </div>
 </header>
 
+<!-- 1. Moteur d'orientation automatique -->
 <section class="section">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="eyebrow" data-i18n="mkt.problem.eyebrow">Le constat</p>
-      <h2 data-i18n="mkt.problem.h2">Pourquoi la plupart des campagnes ne rapportent rien</h2>
+  <div class="wrap" style="max-width:640px; margin:0 auto; text-align:center;">
+    <p class="eyebrow">Le diagnostic</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:8px;">Quel modèle correspond à votre situation ?</h2>
+    <div class="diag-steps" style="margin-top:22px;">
+      <div class="diag-step-dot done" id="diag-dot-1">1</div>
+      <div class="diag-step-dot" id="diag-dot-2">2</div>
+      <div class="diag-step-dot" id="diag-dot-3">3</div>
     </div>
-    <div class="grid-3">
-      <div class="card"><span class="num">01</span><h3 data-i18n="mkt.problem.1.h">Visibilité locale quasi nulle</h3><p data-i18n="mkt.problem.1.p">...</p></div>
-      <div class="card"><span class="num">02</span><h3 data-i18n="mkt.problem.2.h">Budget gaspillé</h3><p data-i18n="mkt.problem.2.p">...</p></div>
-      <div class="card"><span class="num">03</span><h3 data-i18n="mkt.problem.3.h">Aucune présence vidéo</h3><p data-i18n="mkt.problem.3.p">...</p></div>
+  </div>
+  <div class="wrap">
+    <div class="diag-card" id="diag-card">
+      <!-- rempli par marketing-page.js -->
     </div>
   </div>
 </section>
 
+<!-- 2. Livrables concrets -->
 <section class="section" style="background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);">
   <div class="wrap">
-    <div class="section-head">
-      <p class="eyebrow" data-i18n="mkt.solution.eyebrow">Notre approche</p>
-      <h2 data-i18n="mkt.solution.h2">Cinq leviers, un seul objectif</h2>
+    <p class="eyebrow">Ce que vous recevez concrètement</p>
+    <div data-pole-only="ventes">
+      <div class="grid-deliverables">
+        <div class="deliverable-card"><div class="icon">🎨</div><h3>Création graphique</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Visuels adaptés à chaque réseau, pas un gabarit générique recyclé.</p></div>
+        <div class="deliverable-card"><div class="icon">🎬</div><h3>Vidéos Reels/TikTok</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Formats courts pensés pour la rétention, pas juste "une vidéo de plus".</p></div>
+        <div class="deliverable-card"><div class="icon">🎯</div><h3>Ciblage Meta/Google/LinkedIn Ads</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Paramétrage et optimisation — le budget média reste toujours le vôtre, versé directement.</p></div>
+        <div class="deliverable-card"><div class="icon">📊</div><h3>Reporting</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Chiffres réels, jamais un tableau habillé pour impressionner.</p></div>
+      </div>
     </div>
-    <div class="grid-3">
-      <div class="card"><span class="num">→</span><h3 data-i18n="mkt.solution.1.h">Acquisition payante multi-canal</h3><p data-i18n="mkt.solution.1.p">...</p></div>
-      <div class="card"><span class="num">→</span><h3 data-i18n="mkt.solution.4.h">Tunnels de vente</h3><p data-i18n="mkt.solution.4.p">...</p></div>
-      <div class="card"><span class="num">→</span><h3 data-i18n="mkt.solution.5.h">Contenu & SEO piloté par la donnée</h3><p data-i18n="mkt.solution.5.p">...</p></div>
-      <div class="card"><span class="num">→</span><h3 data-i18n="mkt.solution.2.h">Contenu court viral</h3><p data-i18n="mkt.solution.2.p">...</p></div>
-      <div class="card"><span class="num">→</span><h3 data-i18n="mkt.solution.3.h">Réseau d'influenceurs locaux</h3><p data-i18n="mkt.solution.3.p">...</p></div>
+    <div data-pole-only="recrutement">
+      <div class="grid-deliverables">
+        <div class="deliverable-card"><div class="icon">📋</div><h3>Tunnels de filtrage RH</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Questions éliminatoires configurées pour votre poste précis.</p></div>
+        <div class="deliverable-card"><div class="icon">✅</div><h3>Profils pré-vérifiés</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Chaque candidat passe par une grille de critères avant de vous être présenté.</p></div>
+        <div class="deliverable-card"><div class="icon">📝</div><h3>Shortlist synthétique</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Coordonnées, score, et votre décision en un clic — pas 40 CV à trier.</p></div>
+        <div class="deliverable-card"><div class="icon">🛡️</div><h3>Garantie de remplacement</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Sur le recrutement à la commission (M7) — 30 à 60 jours selon le mandat.</p></div>
+      </div>
     </div>
   </div>
 </section>
 
+<!-- 3. Méthodologie -->
 <section class="section">
-  <div class="wrap" style="max-width:720px;">
-    <p class="eyebrow" data-i18n="mkt.proof.eyebrow">Preuve terrain</p>
-    <div class="quote" style="margin-top:16px;">
-      <p data-i18n="mkt.proof.quote">« Depuis qu'on a lancé les campagnes... »</p>
-      <cite data-i18n="mkt.proof.cite">— Client Marketing</cite>
+  <div class="wrap">
+    <p class="eyebrow">Méthodologie</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:8px;">4 étapes, toujours les mêmes</h2>
+    <div class="method-grid">
+      <div class="method-step"><h3 style="margin-top:6px; font-size:15px;">Audit & Stratégie</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">On comprend votre secteur avant de proposer quoi que ce soit.</p></div>
+      <div class="method-step"><h3 style="margin-top:6px; font-size:15px;">Création & Tunnels</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Contenu ou grille de filtrage RH, selon votre objectif.</p></div>
+      <div class="method-step"><h3 style="margin-top:6px; font-size:15px;">Lancement des campagnes</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Publicitaire ou de recrutement — même rigueur de suivi.</p></div>
+      <div class="method-step"><h3 style="margin-top:6px; font-size:15px;">Livraison</h3><p style="color:var(--text-muted); font-size:13.5px; margin-top:6px;">Des ventes mesurables, ou des finalistes pré-qualifiés.</p></div>
     </div>
   </div>
 </section>
 
+<!-- 4. Transparence financière + simulateur -->
 <section class="section" style="background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);">
+  <div class="wrap" data-pole-only="ventes">
+    <p class="eyebrow">Transparence financière</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:8px;">Vos honoraires agence, séparés de votre budget publicitaire</h2>
+    <p style="color:var(--text-muted); margin-top:10px; font-size:14.5px; max-width:640px;">Nos tarifs rémunèrent uniquement l'expertise, la création et la gestion. Le budget publicitaire (Meta, Google, TikTok, LinkedIn) reste le vôtre — versé directement à la plateforme, jamais encaissé par l'agence.</p>
+    <div class="budget-sim">
+      <label for="budget-slider" style="font-size:13.5px; color:var(--text-muted);">Simulez votre budget publicitaire mensuel (modèle M2 — Frais fixes + % du budget géré)</label>
+      <input type="range" id="budget-slider" min="200" max="3000" step="50" value="1000">
+      <div class="budget-split">
+        <div class="chunk fees"><div style="font-size:12.5px;">Honoraires agence</div><div class="amt" id="sim-fees">—</div></div>
+        <div class="chunk platform"><div style="font-size:12.5px; color:var(--text-muted);">Budget versé à la plateforme pub</div><div class="amt" id="sim-platform">—</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="wrap" data-pole-only="recrutement">
+    <p class="eyebrow">Transparence financière</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:8px;">Un acompte de démarrage, puis un paiement lié aux résultats réels</h2>
+    <p style="color:var(--text-muted); margin-top:10px; font-size:14.5px; max-width:640px;">Aucune campagne ni recherche ne démarre sans acompte — mais le solde dépend toujours de ce qui est réellement livré (profils vérifiés, ou embauche confirmée), jamais facturé à l'avance sur une promesse.</p>
+  </div>
   <div class="wrap">
-    <div class="section-head">
-      <p class="eyebrow" data-i18n="mkt.process.eyebrow">Le processus</p>
-      <h2 data-i18n="mkt.process.h2">De l'audit à vos premiers résultats</h2>
-    </div>
-    <ol class="pill-list" style="list-style:none; padding:0;">
-      <li><span class="step-num">1</span><p data-i18n="mkt.process.1">Audit gratuit...</p></li>
-      <li><span class="step-num">2</span><p data-i18n="mkt.process.2">Stratégie sur mesure...</p></li>
-      <li><span class="step-num">3</span><p data-i18n="mkt.process.3">Lancement des campagnes...</p></li>
-      <li><span class="step-num">4</span><p data-i18n="mkt.process.4">Reporting hebdomadaire...</p></li>
-    </ol>
-  </div>
-</section>
-
-<section class="section">
-  <div class="wrap" style="max-width:640px;">
-    <div class="pricing-note">
-      <span class="badge mkt" style="margin-bottom:14px; display:inline-block;" data-i18n="guarantee.badge">Garantie 7 jours</span>
-      <h2 style="font-size:22px;" data-i18n="mkt.pricing.h2">Tarification sur devis</h2>
-      <p style="color:var(--gold); font-family:var(--mono); font-size:20px; margin-top:10px;"><span data-i18n="price.from">À partir de</span> 200 USD/mois</p>
-      <p style="color:var(--text-muted); margin-top:10px;" data-i18n="mkt.pricing.p">Réservez un audit gratuit...</p>
-      <p style="color:var(--text-muted); margin-top:12px; font-size:13.5px; border-top:1px solid var(--line); padding-top:12px;" data-i18n="guarantee.mkt">Premier rapport de performance sous 7 jours...</p>
-      <a href="contact.html" class="btn-lg mkt" data-i18n="mkt.pricing.cta" style="margin-top:20px;">Demander un devis</a>
-      <p class="social-proof-text" style="font-family:var(--mono); font-size:12.5px; color:var(--text-muted); margin-top:14px;"></p>
-      <p style="font-size:12px; color:var(--text-muted); margin-top:6px;" data-i18n="scarcity.text">Nombre de nouveaux clients limité chaque mois...</p>
+    <div class="ong-banner">
+      🏛️ <strong>ONG & Institutions Internationales</strong> — facturation par tranches liées aux livrables, conformité fiscale (NIF/patente/quitus), majoration de +10% pour couvrir les retenues d'impôt à la source. <a href="contact.html" style="color:var(--gold);">Nous contacter directement</a> pour une proposition institutionnelle.
     </div>
   </div>
 </section>
 
-<section class="section">
-  <div class="wrap" style="max-width:720px;">
-    <p class="eyebrow" data-i18n="mkt.faq.eyebrow">Questions fréquentes</p>
-    <div class="faq" style="margin-top:16px;">
-      <details><summary data-i18n="mkt.faq.1.q">En combien de temps voit-on des résultats ?</summary><p data-i18n="mkt.faq.1.a">...</p></details>
-      <details><summary data-i18n="mkt.faq.2.q">Quel budget minimum ?</summary><p data-i18n="mkt.faq.2.a">...</p></details>
-      <details><summary data-i18n="mkt.faq.3.q">Faut-il un engagement long terme ?</summary><p data-i18n="mkt.faq.3.a">...</p></details>
-    </div>
-  </div>
-</section>
-
-<div class="final-cta">
+<!-- 5. Module RH démo -->
+<section class="section" data-pole-only="recrutement">
   <div class="wrap">
-    <h2 data-i18n="mkt.final.h2">Prêt à remplir votre carnet de commandes ?</h2>
-    <p data-i18n="mkt.final.p">Un audit, 15 minutes, aucun engagement.</p>
-    <a href="contact.html" class="btn-lg mkt" data-i18n="mkt.final.cta">Réserver mon audit gratuit</a>
+    <p class="eyebrow">Comment on filtre les candidats</p>
+    <h2 style="font-size:clamp(20px,3vw,26px); margin-top:8px;">On ne vous livre que l'élite</h2>
+    <div class="rh-demo">
+      <span class="rh-demo-badge">DÉMONSTRATION ILLUSTRATIVE — pas un vrai formulaire de candidature</span>
+      <p style="color:var(--text-muted); font-size:13.5px; margin-top:12px;">Exemple de grille pour un poste de chauffeur (modèle M6) :</p>
+      <div style="margin-top:10px;">
+        <div class="knockout-row"><span>Permis CDL valide ?</span><span style="color:var(--ok,#3ddc97);">✓ Oui</span></div>
+        <div class="knockout-row"><span>Casier judiciaire vierge ?</span><span style="color:var(--ok,#3ddc97);">✓ Oui</span></div>
+        <div class="knockout-row"><span>3 ans d'expérience minimum ?</span><span style="color:var(--ok,#3ddc97);">✓ Oui</span></div>
+      </div>
+      <p style="color:var(--text-muted); font-size:13.5px; margin-top:16px;">Une fois les questions éliminatoires validées, un score global est attribué (seuls les profils au-dessus de 80/100 sont facturables comme "qualifiés") :</p>
+      <div class="shortlist-card">
+        <div>
+          <strong>Candidat #A47</strong>
+          <div style="color:var(--text-muted); font-size:12.5px;">Contact disponible après mise en relation</div>
+        </div>
+        <div class="score">87/100</div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="dl-btn" disabled>Convoquer</button>
+          <button type="button" class="dl-btn" disabled>Rejeter</button>
+        </div>
+      </div>
+    </div>
   </div>
-</div>
+</section>
 
-<footer><div class="wrap">
-  <span data-i18n="footer.tagline">Marketing de performance & automatisation IA.</span>
+<!-- 6. FAQ -->
+<section class="section" style="background:var(--surface); border-top:1px solid var(--line);">
+  <div class="wrap" style="max-width:720px; margin:0 auto;">
+    <p class="eyebrow">Questions fréquentes</p>
+    <div class="faq-item" data-pole-only="ventes">
+      <h3>Pourquoi un acompte avant de commencer ?</h3>
+      <p>Aucun projet ne démarre sans acompte (30% à 100% selon le modèle) — ça protège le temps de production déjà engagé des deux côtés.</p>
+    </div>
+    <div class="faq-item" data-pole-only="ventes">
+      <h3>Pourquoi un engagement de 3 mois sur l'abonnement (M1) ?</h3>
+      <p>Une stratégie marketing a besoin de ce temps pour produire des résultats mesurables — en dessous, ni vous ni nous n'avons assez de recul.</p>
+    </div>
+    <div class="faq-item" data-pole-only="recrutement">
+      <h3>Combien de temps pour une campagne de recrutement au forfait (M5) ?</h3>
+      <p>3 semaines, avec livraison d'une liste de candidats pré-filtrés à la fin.</p>
+    </div>
+    <div class="faq-item" data-pole-only="recrutement">
+      <h3>Que se passe-t-il si l'embauche ne fonctionne pas (M7) ?</h3>
+      <p>Une garantie de remplacement de 30 à 60 jours est incluse selon le mandat signé.</p>
+    </div>
+    <div class="faq-item">
+      <h3>Comment ça marche pour une ONG ou une institution internationale ?</h3>
+      <p>Facturation par tranches liées aux livrables, avec les documents fiscaux à jour (NIF, patente, quitus) et une majoration de 10% pour couvrir les retenues d'impôt à la source.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-i18n="footer.tagline">Marketing de performance & automatisation IA, depuis Haïti.</span>
     <span style="display:flex; gap:16px; flex-wrap:wrap;">
       <a href="about.html" data-i18n="nav.about">À propos</a>
       <a href="careers.html" data-i18n="nav.careers">Carrières</a>
       <a href="privacy.html">Confidentialité</a>
       <a href="terms.html">CGU</a>
       <a href="/app/index.html" style="color:var(--gold);">Espace Client →</a>
-      <a href="barometre.html">Baromètre Digital Haïti</a>    </span>
+      <a href="barometre.html">Baromètre Digital Haïti</a>
+    </span>
     <span style="display:flex; gap:14px; flex-wrap:wrap; font-family:var(--mono); font-size:11.5px;">
       <a href="https://www.linkedin.com/company/zile-group" target="_blank" rel="noopener">LinkedIn</a>
       <a href="https://www.instagram.com/zilegroup" target="_blank" rel="noopener">Instagram</a>
       <a href="https://wa.me/50900000000" target="_blank" rel="noopener">WhatsApp</a>
     </span>
-  <span>© 2026 Zile Group</span>
-</div></footer>
+    <span>© 2026 Zile Group</span>
+  </div>
+</footer>
 
 <script src="assets/i18n.js"></script>
-<script src="assets/main.js"></script>
-<script src="assets/social-proof.js"></script>
+<script src="assets/zone.js"></script>
+<script src="assets/marketing-page.js"></script>
 <script src="/assets/zile-nav.js"></script>
 </body>
 </html>
